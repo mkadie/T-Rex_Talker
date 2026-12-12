@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Hardware Limitations
 
 ## FEATHER_RP2350_V1 — MP3 Playback Distortion

@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Survey Integration — deploying the feedback forms on tssfaa.com
 
 **Audience:** the Claude instance working on the tssfaa.com website project (and

@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # CircuitPython Audio Playback Notes
 
 ## Working Formats

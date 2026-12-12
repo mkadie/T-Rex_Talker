@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Development Notes & Future Considerations
 
 ## CircuitPython Version Notes

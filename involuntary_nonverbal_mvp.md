@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # T-Rex Talk — Involuntary Non-Verbal Variant (MVP)
 
 > The clinical name for this condition is **selective mutism**. The people I

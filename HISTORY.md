@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # T-Rex Talk — Version History
 
 ## Version 3.0 — "T-Rex Talk" (March 2026)

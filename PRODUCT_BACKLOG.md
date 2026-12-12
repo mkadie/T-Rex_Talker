@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Product Backlog — driven by user feedback
 
 This is the high-level running list of product changes the **end device** should

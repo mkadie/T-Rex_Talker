@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # AAC Device Installer
 
 Auto-configures a new AAC device from an SD card.

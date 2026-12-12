@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Feedback Forms — how the system works
 
 Feedback forms are **data-driven**. You don't hand-write them — you edit one

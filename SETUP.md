@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # AAC Device — Setup Guide
 
 Step-by-step instructions for setting up a new AAC communication device.
