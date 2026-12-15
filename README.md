@@ -1,4 +1,4 @@
-# T-Rex Talk — AAC Communication Device
+# T-Rex Talker — AAC Communication Device
 
 An open-source Augmentative and Alternative Communication (AAC) device
 that helps people communicate by pressing pictures on a screen. When a
