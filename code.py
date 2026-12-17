@@ -41,6 +41,40 @@ def _quiet_unused_hardware():
 _held_pins = _quiet_unused_hardware()
 
 
+def _log_wake():
+    """Say why this boot happened: a deep-sleep wake restarts code.py, and
+    a POWMAN power-down that was refused resets instead. Either way this is
+    an ordinary boot (sleep only follows sleep_timeout of quiet), so it
+    cannot loop; the line is for the log."""
+    try:
+        import alarm
+        import microcontroller
+        print("Boot: wake_alarm={} reset_reason={}".format(
+            alarm.wake_alarm, microcontroller.cpu.reset_reason))
+    except Exception:
+        pass
+
+
+_log_wake()
+
+
+def _restore_cpu_clock():
+    """Sleep polls at sleep_cpu_mhz; a Ctrl-C or soft reload in that loop
+    keeps the low clock across the reload, and the codec's MCLK then fails
+    with "Invalid frequency". Start every run at full speed."""
+    try:
+        import microcontroller
+        if microcontroller.cpu.frequency < 150_000_000:
+            print("Boot: CPU was", microcontroller.cpu.frequency // 1_000_000,
+                  "MHz, restoring 150")
+            microcontroller.cpu.frequency = 150_000_000
+    except Exception as e:
+        print("Boot: CPU clock:", e)
+
+
+_restore_cpu_clock()
+
+
 def _warm_flash():
     try:
         import es8311

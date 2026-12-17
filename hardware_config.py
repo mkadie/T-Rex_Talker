@@ -456,7 +456,11 @@ VARIANTS = {
 
         "sleep_enabled": False,
         "sleep_timeout": 120,
-        "sleep_mode": "software_idle",
+        # Real deep sleep (CircuitPython 11+, POWMAN): wake = restart.
+        # Only on battery; on USB check() keeps the device awake.
+        "sleep_mode": "deep",
+        "deep_sleep_periph_reset": "low",   # low / release: see sleep_manager
+        "deep_sleep_lcd_pins": "low",       # low / float
         # Rotary encoder button (BUTTON1 = GPIO0); rotation also wakes.
         # The planned MSPM0 input companion joins this list — wire its line
         # active-low open-drain, which is what the poll expects.

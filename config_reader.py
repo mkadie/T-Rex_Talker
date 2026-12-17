@@ -86,7 +86,11 @@ def apply_config(hw_config, user_config):
         "sleep_cpu_mhz",        # CPU clock during sleep (AnimePipBoy)
         "sleep_true_on_battery",  # light sleep + pin alarm (AnimePipBoy)
         "sleep_true_on_usb",    # bench only: true sleep even on USB
-        "sleep_on_usb",         # bench only: sleep at all while on USB     # e.g. 270 to flip a 90-mounted screen 180°
+        "sleep_on_usb",         # bench only: sleep at all while on USB
+        "sleep_mode",           # deep / software_idle (A/B power tests)
+        "sleep_test_wake_seconds",  # bench only: timed wake from deep sleep
+        "deep_sleep_periph_reset",  # low / release (codec reset in sleep)
+        "deep_sleep_lcd_pins",  # low / float (LCD lines in deep sleep)
         "zoom_image_enabled",
         "start_menu",
         "emergency_push_enabled",

@@ -170,6 +170,11 @@ class SleepManager:
         """Power down peripherals and enter sleep mode."""
         if self._mode == "software_idle":
             return self._enter_software_idle()
+        if self._mode == "deep" and self._full_power is not None:
+            # Fruit Jam: rail, codec and LCD lines need an ordered teardown
+            # first. Returns only if deep sleep could not be set up.
+            self._enter_fruitjam_deep_sleep()
+            return self._enter_software_idle()
 
         self._power_down()
 
@@ -209,6 +214,175 @@ class SleepManager:
             self._power_up()
             self._last_activity = time.monotonic()
             return True
+
+    def _enter_fruitjam_deep_sleep(self):
+        """Real deep sleep on the Fruit Jam (CircuitPython 11+, POWMAN).
+
+        Wake is a full restart: code.py runs again, so nothing here needs
+        undoing on the success path. Returns only when deep sleep could not
+        be armed, before anything was torn down, so the caller can fall back
+        to software idle with the device still intact.
+
+        Teardown order (each step keeps the next from back-feeding or
+        glitching what is already off):
+          a. release the display, b. deinit Peripherals (codec, I2S),
+          c. LCD lines low or floating, d. rail off, e. PERIPH_RESET policy,
+          f. inputs freed so the PinAlarms can claim them.
+        """
+        import digitalio
+        import displayio
+        import microcontroller
+
+        # f (checked first): the wake pins must be free to build PinAlarms.
+        # Building them before the teardown means a failure leaves the
+        # device fully working.
+        self._release_inputs_for_alarm()
+        alarms = []
+        for name in self._wake_pin_names[:4]:      # RP2350: at most 4
+            pin = _pin(name)
+            # GPIO32-47 cannot wake an RP2350B from deep sleep (upstream
+            # 1<<pin mask bug), so refuse them rather than never waking.
+            if self._gpio_number(pin) >= 32:
+                print("Sleep: {} is GPIO32+ — cannot wake deep sleep".format(name))
+                continue
+            try:
+                alarms.append(alarm.pin.PinAlarm(pin=pin, value=False,
+                                                 pull=True))
+            except Exception as e:
+                print("Sleep: pin alarm {} failed: {}".format(name, e))
+        if not alarms:
+            print("Sleep: no usable deep-sleep wake pin — software idle instead")
+            if self._input and hasattr(self._input, "_reinit_encoder_button"):
+                self._input._reinit_encoder_button()
+            return False
+        test_s = self._config.get("sleep_test_wake_seconds")
+        if test_s:
+            # Bench only: a timed wake as well, so a sleep cycle can be
+            # measured without anyone pressing the button.
+            alarms.append(alarm.time.TimeAlarm(
+                monotonic_time=time.monotonic() + float(test_s)))
+            print("Sleep: test wake in {}s".format(test_s))
+
+        print("Sleep: deep sleep teardown...")
+        enc = getattr(self._input, "_encoder", None) if self._input else None
+        if enc is not None and hasattr(enc, "deinit"):
+            try:
+                enc.deinit()
+            except Exception:
+                pass
+        if self._pixel:
+            self._pixel[0] = (0, 0, 0)
+
+        # a. Display: release the bus, then the SPI peripheral itself, so its
+        # pins can be driven in step c.
+        try:
+            displayio.release_displays()
+        except Exception as e:
+            print("Sleep: release_displays:", e)
+        spi = getattr(self._display, "_spi", None) if self._display else None
+        if spi is not None:
+            try:
+                spi.deinit()
+            except Exception:
+                pass
+
+        # b. Codec and I2S. Peripherals.deinit() talks to the codec over
+        # I2C, so it runs before the amp goes into reset; if the codec is
+        # already in reset (idle timeout) it fails, and the I2S and MCLK
+        # outputs are freed one by one instead. Then the amp is held in
+        # reset via AudioPlayer, which owns PERIPH_RESET.
+        per = self._peripherals
+        if per is not None:
+            try:
+                per.deinit()
+            except Exception as e:
+                print("Sleep: Peripherals.deinit ({}); freeing I2S/MCLK".format(e))
+                for attr in ("_audio", "_mclk_out"):
+                    obj = getattr(per, attr, None)
+                    if obj is not None and hasattr(obj, "deinit"):
+                        try:
+                            obj.deinit()
+                        except Exception:
+                            pass
+        if self._audio_player is not None:
+            try:
+                self._audio_player.prepare_for_sleep()
+            except Exception as e:
+                print("Sleep: amp idle:", e)
+
+        # c. LCD lines: the panel's rail is about to go, and a high line
+        # would feed it through its ESD diodes. "low" drives them low,
+        # "float" leaves them as inputs with no pull.
+        held = []
+        lcd_mode = self._config.get("deep_sleep_lcd_pins", "low")
+        for key in ("lcd_cs", "lcd_dc", "lcd_reset", "lcd_mosi", "lcd_sclk"):
+            name = self._config.get(key)
+            if not name:
+                continue
+            try:
+                io = digitalio.DigitalInOut(_pin(name))
+                if lcd_mode == "float":
+                    io.switch_to_input(pull=None)
+                else:
+                    io.switch_to_output(value=False)
+                held.append(io)
+            except Exception as e:
+                print("Sleep: LCD pin {}: {}".format(name, e))
+
+        # d. Rail off. Driven to its off level and kept claimed; on boards
+        # whose enable has the matching pull (R22 = off) releasing it would
+        # do the same, but the CLONE_18 bench unit's pull-up turns it ON.
+        fp = self._full_power
+        if self._full_power_off_release:
+            fp.switch_to_input()
+        else:
+            fp.switch_to_output(value=self._full_power_active_low)
+        print("Sleep: FULL_POWER OFF")
+
+        # e. PERIPH_RESET: "low" holds the codec in reset (costs ~0.33 mA
+        # through its 10k pull-up), "release" lets it start into its
+        # powered-down default. Whichever measures lower is the default.
+        reset_mode = self._config.get("deep_sleep_periph_reset", "low")
+        ap = self._audio_player
+        rst = getattr(ap, "_periph_reset", None) if ap is not None else None
+        if rst is not None:
+            if reset_mode == "release":
+                rst.deinit()
+                ap._periph_reset = None
+            else:
+                rst.value = False
+        print("Sleep: PERIPH_RESET", reset_mode)
+
+        self._deep_sleep_held = held   # keep references until the end
+        print("Sleep: entering deep sleep (restart on wake)")
+        time.sleep(0.05)               # let the last print reach serial
+        alarm.exit_and_deep_sleep_until_alarms(*alarms)
+        # Only reached from the REPL, where deep sleep is ignored. The
+        # device is torn down, so restart it rather than limp on.
+        microcontroller.reset()
+
+    @staticmethod
+    def _gpio_number(pin):
+        """GPIO number of a board pin, or -1 if unknown."""
+        import microcontroller
+        for name in dir(microcontroller.pin):
+            if name.startswith("GPIO") and getattr(microcontroller.pin, name) is pin:
+                try:
+                    return int(name[4:])
+                except ValueError:
+                    pass
+        return -1
+
+    def _release_inputs_for_alarm(self):
+        """Free the button pins InputManager holds, for PinAlarm."""
+        inp = self._input
+        if not inp:
+            return
+        btn = getattr(inp, "_encoder_button", None)
+        if btn is not None:
+            btn.deinit()
+            inp._encoder_button = None
+        inp.deinit_for_sleep()
 
     def _enter_software_idle(self):
         """Software idle mode: power down peripherals, poll for wake.
