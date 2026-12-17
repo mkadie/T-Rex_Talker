@@ -31,6 +31,8 @@ PY_FILES=(
     action.py
     storage_manager.py
     config_reader.py
+    codec_clock.py
+    codec_eq.py
 )
 
 CODE_ONLY=false

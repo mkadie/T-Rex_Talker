@@ -285,23 +285,40 @@ class Machine:
             sample_rate = cfg.get("codec_sample_rate", 22050)
             dac.configure_clocks(sample_rate=sample_rate,
                                  bit_depth=16, mclk_freq=15_000_000)
-            dac.speaker_output = True
-            dac.dac_volume = cfg.get("dac_volume", -10)
-            dac.speaker_volume = cfg.get("speaker_volume", 0)
-            dac.speaker_gain = cfg.get("speaker_gain", 24)
+            # The speaker amp comes on after playback starts (below).
 
             # I2S output
             audio = audiobusio.I2SOut(board.I2S_BCLK,
                                       board.I2S_WS, board.I2S_DIN)
 
-            # Play
+            # Play. Clock the codec for the file's own rate (PLL from BCLK)
+            # and load the speaker EQ, as AudioPlayer does for every sound;
+            # the MCLK setup above alone runs the DAC at the wrong rate.
             f = open(sound_file, "rb")
             mp3 = audiomp3.MP3Decoder(f)
+            try:
+                import codec_clock
+                codec_clock.CodecClock(dac).set_rate(mp3.sample_rate)
+                bands = cfg.get("speaker_eq")
+                if bands and cfg.get("speaker_eq_enabled", True):
+                    import codec_eq
+                    codec_eq.CodecEQ(dac, bands).apply(mp3.sample_rate)
+            except Exception as e:
+                print("EMERGENCY: codec tuning skipped:", e)
             audio.play(mp3)
+            # Amp on only once the stream (and so the codec PLL, which runs
+            # from BCLK) is going: switching it on first clicks.
+            time.sleep(0.02)
+            dac.speaker_output = True
+            dac.dac_volume = cfg.get("dac_volume", -10)
+            dac.speaker_volume = cfg.get("speaker_volume", 0)
+            dac.speaker_gain = cfg.get("speaker_gain", 24)
             print("EMERGENCY: playing", sound_file)
             while audio.playing:
                 time.sleep(0.01)
             f.close()
+            time.sleep(0.05)              # last buffer out
+            dac.speaker_output = False    # amp off while BCLK still runs
             print("EMERGENCY: done")
 
             # Clean up so Peripherals can claim these pins

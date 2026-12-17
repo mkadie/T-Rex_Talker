@@ -380,9 +380,22 @@ VARIANTS = {
         "codec_sample_rate": 22050,
         "volume": 80,
         "playback_speed": 100,
-        "dac_volume": -10,       # dB
+        # Levels + EQ from the 2026-12-16 bench autotune (two mics, swept
+        # sine + speech; docs/audio-tuning-2026-12-16.md). At gain 24 the
+        # speaker overloaded (1 kHz THD >100% at -16 dBFS); this setting is
+        # 4 dB quieter than the old -10/24 but ~5 dB cleaner on speech.
+        # Louder alternative, same EQ: dac_volume = 0, speaker_gain = 18
+        # (1.8 dB under the old level, slightly cleaner than it).
+        "dac_volume": -4,        # dB
         "speaker_volume": 0,     # dB
-        "speaker_gain": 24,      # dB
+        "speaker_gain": 18,      # dB
+        # Speaker EQ in the codec biquads (codec_eq.py), recomputed per
+        # file rate. HP at 800 Hz: the driver gives little below ~850 Hz
+        # and distorts trying; -8 dB on the 1.6-2.0 kHz cabinet/driver
+        # resonance (+16..19 dB measured); gentle top-end shelf.
+        "speaker_eq": [("hp", 800, 0, 0.707),
+                       ("peak", 1780, -8.0, 1.95),
+                       ("hs", 5500, -3.0, 0.7)],
         # Auto-route on plug/unplug: the TLV320 reports jack state and
         # AudioPlayer.poll_headset_detect() switches between the onboard
         # speakers and the 3.5 mm jack. audio_output_default is only the

@@ -92,6 +92,10 @@ def apply_config(hw_config, user_config):
         "deep_sleep_periph_reset",  # low / release (codec reset in sleep)
         "deep_sleep_lcd_pins",  # low / float (LCD lines in deep sleep)
         "full_power_pull",      # up / down: rail-enable pull after a rework
+        "speaker_eq_enabled",   # codec biquad EQ on the speaker (A/B)
+        "codec_clock_fix",      # PLL-from-BCLK codec clocking (A/B)
+        "dac_volume",           # dB, digital
+        "speaker_gain",         # 6/12/18/24 dB, class-D amp
         "zoom_image_enabled",
         "start_menu",
         "emergency_push_enabled",

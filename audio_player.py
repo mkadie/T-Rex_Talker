@@ -124,6 +124,7 @@ class AudioPlayer:
         self.audio_route = None  # set_audio_route fills it in
         self.set_audio_route(default_route)
         self._audio = peripherals.audio
+        self._init_codec_dsp(config, peripherals.dac)
         print(
             "Fruit Jam DAC ready: route=%s, dac=%+d, spk_vol=%+d, "
             "spk_gain=%+d, hp_vol=%+d, hp_gain=%d/%d, hp_status=%d" % (
@@ -175,6 +176,7 @@ class AudioPlayer:
         self._periph_reset.value = True
         time.sleep(0.05)              # let the part come out of reset
         self._periph_idle = False
+        self._codec_dsp_invalidate()  # reset wiped clocks and EQ RAM
         print("Audio: amp released from reset")
         if self._sound_system == "FRUITJAM_DAC":
             self.reinit_after_wake()
@@ -261,6 +263,57 @@ class AudioPlayer:
         d.headphone_left_gain = self._headphone_left_gain
         d.headphone_right_gain = self._headphone_right_gain
 
+    def _init_codec_dsp(self, config, dac):
+        """Codec clocking fix + speaker EQ (2026-12-16 bench tuning).
+
+        codec_clock: run the DAC from a PLL locked to BCLK at each file's
+        own rate. Without it the driver leaves the PLL on the 15 MHz MCLK
+        with BCLK dividers, the DAC sits at ~28.6 kHz, and every sound is
+        resampled by dropping/repeating samples (aliasing, grit).
+        codec_eq: speaker-only EQ in the codec's biquads (speaker_eq bands).
+        Both are skipped quietly if their modules are missing.
+        """
+        self._clock = None
+        self._eq = None
+        self._eq_loaded = None       # "speaker" / "flat" / None (unknown)
+        if config.get("codec_clock_fix", True):
+            try:
+                import codec_clock
+                self._clock = codec_clock.CodecClock(dac)
+            except Exception as e:
+                print("Audio: codec clock fix unavailable:", e)
+        bands = config.get("speaker_eq")
+        if bands and config.get("speaker_eq_enabled", True):
+            try:
+                import codec_eq
+                self._eq = codec_eq.CodecEQ(dac, bands)
+            except Exception as e:
+                print("Audio: speaker EQ unavailable:", e)
+
+    def _codec_dsp_invalidate(self):
+        """The codec was reset or reprogrammed: re-send clocks and EQ."""
+        if getattr(self, "_clock", None) is not None:
+            self._clock._rate = None
+        if getattr(self, "_eq", None) is not None:
+            self._eq._rate = None
+        self._eq_loaded = None
+
+    def _prepare_codec(self, rate):
+        """Clocks for this file's rate; EQ on the speaker, flat on phones."""
+        try:
+            if self._clock is not None:
+                self._clock.set_rate(rate)
+            if self._eq is not None:
+                if self.audio_route == "speaker":
+                    self._eq.apply(rate)
+                    self._eq_loaded = "speaker"
+                elif self._eq_loaded != "flat":
+                    self._eq.bypass()
+                    self._eq_loaded = "flat"
+        except Exception as e:
+            print("Audio: codec prepare failed:", type(e).__name__, e)
+            self._codec_dsp_invalidate()
+
     def set_audio_route(self, route):
         """Switch audio output between 'speaker' and 'headphone' and
         re-apply our level settings (the audio_output setter clobbers them).
@@ -272,6 +325,7 @@ class AudioPlayer:
         self._peripherals.audio_output = route
         self._apply_fruitjam_levels()
         self.audio_route = route
+        self._codec_dsp_invalidate()
 
     @staticmethod
     def _wanted_route_from(status):
@@ -318,6 +372,7 @@ class AudioPlayer:
             dac.configure_clocks(sample_rate=self._current_rate, bit_depth=16)
         except Exception as e:
             print("Audio: clock reconfigure failed:", type(e).__name__, e)
+        self._codec_dsp_invalidate()   # codec_clock / EQ re-sent on next play
 
         status = 0
         if self._headset_detect_enabled:
@@ -524,7 +579,17 @@ class AudioPlayer:
         # The amp may be sitting in reset from the idle timeout or a sleep.
         self.amp_wake()
         # Or soft-idled: turn the route back on (re-applies our levels).
-        if self._amp_soft_idle:
+        # With the codec PLL on BCLK the DAC has no clock until the stream
+        # starts, and switching the amp on before that clicks, so then the
+        # outputs come on just after playback starts (see below).
+        defer_outputs = False
+        if getattr(self, "_clock", None) is not None:
+            # Amp off first if anything left it on (e.g. amp_wake after a
+            # sleep re-applies the route with the amp running).
+            if not self._amp_soft_idle:
+                self.amp_soft_idle()
+            defer_outputs = self._amp_soft_idle
+        if self._amp_soft_idle and not defer_outputs:
             self._amp_soft_idle = False
             self._outputs_on()
             print("Audio: outputs on (soft idle ended)")
@@ -559,11 +624,23 @@ class AudioPlayer:
                     self._codec.mute(False)
                     self._current_rate = target_rate
 
+            clock = None
+            if self._sound_system == "FRUITJAM_DAC":
+                self._prepare_codec(target_rate)
+                clock = getattr(self, "_clock", None)
             time.sleep(0.1)  # Dead time before play (some DACs need settling)
             self._audio.play(source)
+            if defer_outputs:
+                # Let the PLL lock on the new stream, then switch the amp on
+                # (measured 2026-12-16: amp on before the clock = click).
+                time.sleep(self._config.get("codec_lock_ms", 20) / 1000)
+                self._amp_soft_idle = False
+                self._outputs_on()
             while self._audio.playing:
                 time.sleep(0.01)
             time.sleep(0.05)  # Let last buffer drain
+            if clock is not None:
+                self.amp_soft_idle()      # amp off while the clock still runs
             self._audio.stop()
             self._last_play_end = time.monotonic()
             print("Audio: done")
