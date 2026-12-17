@@ -62,4 +62,14 @@ For more volume: `dac_volume = 0` in config.txt (same EQ). All three
 (`dac_volume`, `speaker_gain`, `speaker_eq_enabled`, `codec_clock_fix`)
 can be set in config.txt for A/B.
 
+## 6. Second unit (FRUITJAM_CLONE_18_A4, UID 21F5C34F3D14325B, CP 10.1.4)
+Same levels and EQ in its profile. Speech through the real app, same mics:
+
+| | Loudness (NTG) | SNDR (NTG) | SNDR (cond) |
+|---|---|---|---|
+| before (685e55f code, -10/24) | -11.1 dBA | 10.2 dB | 5.9 dB |
+| after | -15.1 dBA | 17.1 dB | 7.0 dB |
+
+No isolated clicks in normal playback or the emergency path.
+
 Not checked: headphone route (EQ is bypassed there), by-ear listening.

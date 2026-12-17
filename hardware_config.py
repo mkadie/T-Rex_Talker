@@ -710,9 +710,15 @@ VARIANTS = {
         "codec_sample_rate": 22050,
         "volume": 80,
         "playback_speed": 100,
-        "dac_volume": -10,       # dB
+        # Same codec, speaker and levels/EQ as FRUITJAM_CLONE_18 (2026-12-16
+        # autotune, docs/audio-tuning-2026-12-16.md); re-measured on this
+        # unit after deploy.
+        "dac_volume": -4,        # dB
         "speaker_volume": 0,     # dB
-        "speaker_gain": 24,      # dB
+        "speaker_gain": 18,      # dB
+        "speaker_eq": [("hp", 800, 0, 0.707),
+                       ("peak", 1780, -8.0, 1.95),
+                       ("hs", 5500, -3.0, 0.7)],
         # Headset auto-detect is off here, so pin the route to the jack —
         # without this AudioPlayer falls back to "speaker".
         # Same jack auto-routing as FRUITJAM_CLONE_18: poll fast,
