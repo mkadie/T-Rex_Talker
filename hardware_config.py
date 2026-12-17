@@ -456,9 +456,14 @@ VARIANTS = {
 
         "sleep_enabled": False,
         "sleep_timeout": 120,
-        # Real deep sleep (CircuitPython 11+, POWMAN): wake = restart.
-        # Only on battery; on USB check() keeps the device awake.
-        "sleep_mode": "deep",
+        # Measured 2026-12-16 (USB meter, 5 V): rail on 130 mA, rail off
+        # 40 mA at 150 MHz, <10 mA at 24 MHz. D10 has a pull-UP and the
+        # enable is active HIGH, so when deep sleep resets the pins the
+        # rail comes back on. Deep sleep stays off until R22 becomes a
+        # pull-down (or is removed: the TPS22917 pulls ON down itself);
+        # then set full_power_pull = "down" and sleep_mode = "deep".
+        "full_power_pull": "up",
+        "sleep_mode": "software_idle",
         "deep_sleep_periph_reset": "low",   # low / release: see sleep_manager
         "deep_sleep_lcd_pins": "low",       # low / float
         # Rotary encoder button (BUTTON1 = GPIO0); rotation also wakes.

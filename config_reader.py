@@ -91,6 +91,7 @@ def apply_config(hw_config, user_config):
         "sleep_test_wake_seconds",  # bench only: timed wake from deep sleep
         "deep_sleep_periph_reset",  # low / release (codec reset in sleep)
         "deep_sleep_lcd_pins",  # low / float (LCD lines in deep sleep)
+        "full_power_pull",      # up / down: rail-enable pull after a rework
         "zoom_image_enabled",
         "start_menu",
         "emergency_push_enabled",

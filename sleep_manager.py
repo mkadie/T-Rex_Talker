@@ -172,8 +172,10 @@ class SleepManager:
             return self._enter_software_idle()
         if self._mode == "deep" and self._full_power is not None:
             # Fruit Jam: rail, codec and LCD lines need an ordered teardown
-            # first. Returns only if deep sleep could not be set up.
-            self._enter_fruitjam_deep_sleep()
+            # first. Returns only if deep sleep was refused or could not be
+            # armed; software idle then runs with the device intact.
+            if self._rail_stays_off_in_deep_sleep():
+                self._enter_fruitjam_deep_sleep()
             return self._enter_software_idle()
 
         self._power_down()
@@ -273,19 +275,7 @@ class SleepManager:
         if self._pixel:
             self._pixel[0] = (0, 0, 0)
 
-        # a. Display: release the bus, then the SPI peripheral itself, so its
-        # pins can be driven in step c.
-        try:
-            displayio.release_displays()
-        except Exception as e:
-            print("Sleep: release_displays:", e)
-        spi = getattr(self._display, "_spi", None) if self._display else None
-        if spi is not None:
-            try:
-                spi.deinit()
-            except Exception:
-                pass
-
+        # a. Display released; its lines are parked in step c.
         # b. Codec and I2S. Peripherals.deinit() talks to the codec over
         # I2C, so it runs before the amp goes into reset; if the codec is
         # already in reset (idle timeout) it fails, and the I2S and MCLK
@@ -310,24 +300,14 @@ class SleepManager:
             except Exception as e:
                 print("Sleep: amp idle:", e)
 
-        # c. LCD lines: the panel's rail is about to go, and a high line
-        # would feed it through its ESD diodes. "low" drives them low,
-        # "float" leaves them as inputs with no pull.
+        # c. LCD lines low (or floating), so nothing back-feeds the panel
+        # once its rail is gone (QOD discharges it through 1k).
         held = []
-        lcd_mode = self._config.get("deep_sleep_lcd_pins", "low")
-        for key in ("lcd_cs", "lcd_dc", "lcd_reset", "lcd_mosi", "lcd_sclk"):
-            name = self._config.get(key)
-            if not name:
-                continue
-            try:
-                io = digitalio.DigitalInOut(_pin(name))
-                if lcd_mode == "float":
-                    io.switch_to_input(pull=None)
-                else:
-                    io.switch_to_output(value=False)
-                held.append(io)
-            except Exception as e:
-                print("Sleep: LCD pin {}: {}".format(name, e))
+        if self._display and hasattr(self._display, "park_for_power_off"):
+            self._display.park_for_power_off(
+                self._config.get("deep_sleep_lcd_pins", "low"))
+        else:
+            displayio.release_displays()
 
         # d. Rail off. Driven to its off level and kept claimed; on boards
         # whose enable has the matching pull (R22 = off) releasing it would
@@ -360,6 +340,23 @@ class SleepManager:
         # Only reached from the REPL, where deep sleep is ignored. The
         # device is torn down, so restart it rather than limp on.
         microcontroller.reset()
+
+    def _rail_stays_off_in_deep_sleep(self):
+        """Deep sleep resets every pin, so the rail enable ends up at
+        whatever its external pull says. If that level turns the rail ON
+        (CLONE_18: active-high enable with a pull-UP on D10), deep sleep
+        would leave the panel and backlight burning (~90 mA measured), far
+        worse than software idle. Refuse it then."""
+        pull = self._config.get("full_power_pull")     # "up" / "down" / None
+        if pull is None:
+            return True
+        rail_on_when_high = not self._full_power_active_low
+        rail_on_at_rest = (pull == "up") == rail_on_when_high
+        if rail_on_at_rest:
+            print("Sleep: rail enable pulled {} = ON once pins reset — "
+                  "no deep sleep, software idle instead".format(pull))
+            return False
+        return True
 
     @staticmethod
     def _gpio_number(pin):
@@ -434,8 +431,13 @@ class SleepManager:
             print("Sleep: display off")
 
         # Then drop the rail, where the board allows it. This is the only
-        # way to darken a backlight that has no pin of its own.
+        # way to darken a backlight that has no pin of its own. The panel
+        # lines are parked first so nothing back-feeds the dead panel
+        # (30-40 mA measured otherwise); the wake path rebuilds it.
         if cut_rail:
+            if self._display and hasattr(self._display, "park_for_power_off"):
+                self._display.park_for_power_off(
+                    self._config.get("deep_sleep_lcd_pins", "low"))
             if self._full_power_off_release:
                 self._full_power.switch_to_input()
             else:
@@ -533,8 +535,12 @@ class SleepManager:
                 print("Sleep: CPU clock unchanged:", type(e).__name__, e)
                 full_hz = None
 
+        test_s = self._config.get("sleep_test_wake_seconds")
+        test_until = time.monotonic() + float(test_s) if test_s else None
         while True:
             woke_on = None
+            if test_until is not None and time.monotonic() >= test_until:
+                woke_on = "test timer"   # bench only
             for name, pin in wake_inputs:
                 if not pin.value:          # active low
                     woke_on = name

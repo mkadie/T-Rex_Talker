@@ -593,6 +593,48 @@ class DisplayManager:
             self.refresh()
         self.set_backlight(True)
 
+    def park_for_power_off(self, mode="low"):
+        """Let go of the panel before its rail is cut, and park its lines.
+
+        With the rail off, a display bus left running keeps CS/DC/RESET
+        high and clocks SPI into an unpowered panel, which then draws
+        through its ESD diodes. Measured on CLONE_18 (5 V USB, rail off,
+        24 MHz): bus alive 40 mA, lines driven low <10 mA, CS/DC/RST high
+        30 mA. mode "low" drives the lines low, "float" leaves them as
+        inputs with no pull. rebuild() undoes this.
+        """
+        if self._text_mode or self._display is None:
+            return False
+        import digitalio
+        displayio.release_displays()
+        if self._spi is not None and not self._config.get("sd_shares_display_spi"):
+            try:
+                self._spi.deinit()
+            except Exception:
+                pass
+            self._spi = None
+        self._parked = []
+        for key in ("lcd_cs", "lcd_dc", "lcd_reset", "lcd_mosi", "lcd_sclk"):
+            pin = _pin(self._config.get(key))
+            if pin is None:
+                continue
+            try:
+                io = digitalio.DigitalInOut(pin)
+                if mode == "float":
+                    io.switch_to_input(pull=None)
+                else:
+                    io.switch_to_output(value=False)
+                self._parked.append(io)
+            except Exception as e:
+                print("Display: park {}: {}".format(key, e))
+        print("Display: released, lines", mode)
+        return True
+
+    def _unpark(self):
+        for io in getattr(self, "_parked", None) or []:
+            io.deinit()
+        self._parked = []
+
     def rebuild(self):
         """Re-initialise the panel after it has lost power.
 
@@ -608,11 +650,13 @@ class DisplayManager:
             return False
         try:
             displayio.release_displays()
+            self._unpark()   # lines parked by park_for_power_off(), if any
             # No extra pause here: the sleep manager has already waited
             # full_power_settle_ms for the rail (AnimePipBoy, -100 ms).
             # Hand back the existing SPI bus: it survives the rail cut (the
             # MCU pins never lost power), and re-claiming SCK/MOSI/MISO
-            # would collide with the bus this object already holds.
+            # would collide with the bus this object already holds. After
+            # park_for_power_off() it is None and a fresh bus is made.
             self._init_spi_display(self._config, self._spi)
             self._display.root_group = self._splash
             print("Display: rebuilt after power loss")
