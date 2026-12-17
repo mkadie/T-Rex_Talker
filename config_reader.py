@@ -62,6 +62,11 @@ def apply_config(hw_config, user_config):
 
     Only applies keys that are recognized user-configurable settings.
     Returns the modified hw_config.
+
+    Note: `variant` is deliberately NOT in the allowed set below. It selects
+    which VARIANTS entry to start from, so Machine.__init__ consumes it before
+    this overlay runs; adding it here would just copy a dead key into the
+    hardware config.
     """
     allowed = {
         "sleep_enabled",
@@ -75,6 +80,13 @@ def apply_config(hw_config, user_config):
         "play_on_release",
         "show_border",
         "display_hint_text",
+        "display_rotation",
+        "st7735_fast_init",     # shorter ST7735R init waits (AnimePipBoy)
+        "amp_soft_idle",        # idle amp without codec reset (AnimePipBoy)
+        "sleep_cpu_mhz",        # CPU clock during sleep (AnimePipBoy)
+        "sleep_true_on_battery",  # light sleep + pin alarm (AnimePipBoy)
+        "sleep_true_on_usb",    # bench only: true sleep even on USB
+        "sleep_on_usb",         # bench only: sleep at all while on USB     # e.g. 270 to flip a 90-mounted screen 180°
         "zoom_image_enabled",
         "start_menu",
         "emergency_push_enabled",

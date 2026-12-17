@@ -45,6 +45,16 @@ class AudioPlayer:
         self._periph_reset_pin_name = config.get("periph_reset_pin")
         self._periph_reset = None
         self._periph_idle_timeout = config.get("periph_idle_timeout", 15)
+        # Soft idle (AnimePipBoy, config amp_soft_idle): switch the output
+        # drivers off as soon as each sound finishes, instead of holding the
+        # codec in reset after periph_idle_timeout. Reset wipes the codec,
+        # so the next sound paid ~0.64 s re-arming jack detection and
+        # reprogramming it; turning the route back on takes ~36 ms, so
+        # there is no reason to leave the amp hissing between sounds.
+        # poll_amp_idle() still soft-idles as a fallback. Sleep still uses
+        # the full reset.
+        self._amp_soft_idle_enabled = config.get("amp_soft_idle", False)
+        self._amp_soft_idle = False
         self._periph_idle = False
         self._last_play_end = time.monotonic()
 
@@ -97,11 +107,7 @@ class AudioPlayer:
 
         if self._headset_detect_enabled:
             try:
-                # detect_debounce=4 -> 256 ms hardware debounce
-                peripherals.dac.set_headset_detect(
-                    True, detect_debounce=4, button_debounce=2)
-                time.sleep(0.5)
-                self._last_hp_status = peripherals.dac.headset_status
+                self._last_hp_status = self._arm_headset_detect(peripherals.dac)
                 self._hp_pending_status = self._last_hp_status
             except Exception as e:
                 print("headset detect init err:", type(e).__name__, e)
@@ -152,6 +158,7 @@ class AudioPlayer:
             return False
         self._periph_reset.value = False
         self._periph_idle = True
+        self._amp_soft_idle = False   # reset supersedes soft idle
         print("Audio: amp held in reset (idle)")
         return True
 
@@ -169,33 +176,46 @@ class AudioPlayer:
         time.sleep(0.05)              # let the part come out of reset
         self._periph_idle = False
         print("Audio: amp released from reset")
-        self._reapply_codec()
+        if self._sound_system == "FRUITJAM_DAC":
+            self.reinit_after_wake()
         return True
 
-    def _reapply_codec(self):
-        """Re-program the codec after it has been held in reset.
+    def _outputs_off(self):
+        """Silence the active output; the codec keeps its setup.
 
-        Coming out of reset the part is at power-on defaults -- clocks and
-        routing gone. set_audio_route() only writes when its own cached
-        value changes, so the cache is cleared first to force the write
-        through; otherwise the first sound after an idle period plays to
-        whatever the defaults happen to select, or nowhere at all.
+        Speaker: the Class-D amp is switched off (clean on this board).
+        Headphone: the drivers stay powered and are only muted -- powering
+        them down and up again pops in the headphones, unmuting does not.
         """
-        if self._sound_system != "FRUITJAM_DAC":
+        dac = self._peripherals.dac
+        if self.audio_route == "headphone":
+            dac.headphone_left_mute = True
+            dac.headphone_right_mute = True
+        else:
+            dac.speaker_output = False
+
+    def _outputs_on(self):
+        """Undo _outputs_off() for the current route."""
+        if self.audio_route == "headphone":
+            dac = self._peripherals.dac
+            dac.headphone_left_mute = False
+            dac.headphone_right_mute = False
+        else:
+            # Speaker amp back on; set_audio_route also re-applies levels.
+            self.set_audio_route(self.audio_route)
+
+    def amp_soft_idle(self):
+        """Silence the output without resetting the codec (see __init__)."""
+        if (self._amp_soft_idle or self._periph_idle
+                or self._sound_system != "FRUITJAM_DAC"):
             return False
         try:
-            self._peripherals.dac.configure_clocks(
-                sample_rate=self._current_rate, bit_depth=16)
+            self._outputs_off()
         except Exception as e:
-            print("Audio: clock reconfigure failed:", type(e).__name__, e)
-        route = self.audio_route or self._config.get(
-            "audio_output_default", "speaker")
-        self.audio_route = None          # force the write to reach the chip
-        try:
-            self.set_audio_route(route)
-        except Exception as e:
-            print("Audio: route restore failed:", type(e).__name__, e)
+            print("Audio: soft idle failed:", type(e).__name__, e)
             return False
+        self._amp_soft_idle = True
+        print("Audio: outputs off (soft idle)")
         return True
 
     def poll_amp_idle(self):
@@ -204,7 +224,9 @@ class AudioPlayer:
         Called from the main loop. Does nothing while audio is playing, or
         if the board has no reset pin wired.
         """
-        if self._periph_idle or not self._periph_reset_pin_name:
+        if self._periph_idle or self._amp_soft_idle:
+            return False
+        if not self._periph_reset_pin_name and not self._amp_soft_idle_enabled:
             return False
         if self._periph_idle_timeout <= 0:
             return False
@@ -213,6 +235,8 @@ class AudioPlayer:
             return False
         if time.monotonic() - self._last_play_end < self._periph_idle_timeout:
             return False
+        if self._amp_soft_idle_enabled:
+            return self.amp_soft_idle()
         return self.amp_idle()
 
     def prepare_for_sleep(self):
@@ -258,6 +282,140 @@ class AudioPlayer:
         """
         return "speaker" if status == 0 else "headphone"
 
+    def _arm_headset_detect(self, dac):
+        """Enable jack detection on the codec and return a settled reading."""
+        # detect_debounce=4 -> 256 ms hardware debounce
+        dac.set_headset_detect(True, detect_debounce=4, button_debounce=2)
+        time.sleep(0.2)
+        return self._settle_headset_status(dac)
+
+    def reinit_after_wake(self):
+        """Reprogram the codec after a sleep, and re-pick the route.
+
+        Sleep can cut the rail the codec sits on, and on battery that rail
+        is its only supply -- so it comes back at power-on defaults with
+        every register lost. Software still believed it was on the speaker,
+        and because set_audio_route() only reprograms the chip when its own
+        value CHANGES, nothing was ever re-applied. The device woke wired to
+        whatever the defaults were and ignored the socket from then on.
+
+        So this re-applies everything unconditionally rather than trusting
+        the cached state: clocks, jack detection, route and levels. It is
+        cheap and idempotent, and it is correct whether or not the codec
+        actually lost power -- which differs between USB and battery, and is
+        not worth trying to detect.
+        """
+        if self._sound_system != "FRUITJAM_DAC":
+            return False
+        # Writes go nowhere while the part is held in reset.
+        if self._periph_reset is not None and self._periph_idle:
+            self._periph_reset.value = True
+            time.sleep(0.05)
+            self._periph_idle = False
+        dac = self._peripherals.dac
+
+        try:
+            dac.configure_clocks(sample_rate=self._current_rate, bit_depth=16)
+        except Exception as e:
+            print("Audio: clock reconfigure failed:", type(e).__name__, e)
+
+        status = 0
+        if self._headset_detect_enabled:
+            try:
+                status = self._arm_headset_detect(dac)
+            except Exception as e:
+                print("Audio: jack re-arm failed:", type(e).__name__, e)
+            self._last_hp_status = status
+            self._hp_pending_status = status
+            self._hp_pending_since = time.monotonic()
+            self._last_hp_poll = 0.0
+            wanted = self._wanted_route_from(status)
+        else:
+            wanted = self.audio_route or self._config.get(
+                "audio_output_default", "speaker")
+
+        # Drop the cached value so set_audio_route always reaches the chip.
+        # Skipping this is what left the codec unprogrammed after a wake.
+        self.audio_route = None
+        try:
+            self.set_audio_route(wanted)
+            print("Audio: codec reprogrammed after wake — status=%d route=%s"
+                  % (status, wanted))
+        except Exception as e:
+            print("Audio: route restore failed:", type(e).__name__, e)
+            return False
+        return True
+
+    def resync_headset_detect(self):
+        """Re-arm jack detection and re-pick the route after waking.
+
+        set_headset_detect() was only ever called once, at startup, and the
+        codec's detect configuration does not survive a sleep cycle on every
+        board. Waking could leave the detector stuck on whatever it last
+        reported: the route then settled on that value and the socket stopped
+        having any effect at all -- plugging in, playing, and unplugging
+        changed nothing.
+
+        Re-arming costs a fraction of a second on wake and makes the jack
+        behave the same before and after sleep.
+        """
+        if not self._headset_detect_enabled:
+            return False
+        if self._sound_system != "FRUITJAM_DAC":
+            return False
+        try:
+            status = self._arm_headset_detect(self._peripherals.dac)
+        except Exception as e:
+            print("Audio: jack re-arm failed:", type(e).__name__, e)
+            return False
+
+        # Reset the debounce state too, so the poll judges the fresh reading
+        # rather than comparing it against whatever was pending before sleep.
+        self._last_hp_status = status
+        self._hp_pending_status = status
+        self._hp_pending_since = time.monotonic()
+        self._last_hp_poll = 0.0
+
+        wanted = self._wanted_route_from(status)
+        if wanted != self.audio_route:
+            self.set_audio_route(wanted)
+            print("Audio: jack re-armed after wake — status=%d -> %s"
+                  % (status, wanted))
+        else:
+            print("Audio: jack re-armed after wake — status=%d, route %s"
+                  % (status, self.audio_route))
+        return True
+
+    def _settle_headset_status(self, dac, timeout=1.5, need=5):
+        """Read the jack until the value holds still, or report empty.
+
+        A single reading taken just after enabling detection is not
+        trustworthy: the detector can briefly report a plug that is not
+        there, and the device then boots routed to a headphone amp with
+        nothing in the socket -- silent, and it stays that way until a real
+        plug event happens to correct it.
+
+        Requiring the reading to repeat costs a fraction of a second at
+        startup. If it will not settle, report 0 (empty): erring towards the
+        onboard speaker is audible in the room, while erring towards the
+        jack is silence.
+        """
+        stable = 0
+        value = 0
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            reading = dac.headset_status
+            if reading == value:
+                stable += 1
+                if stable >= need:
+                    return value
+            else:
+                value = reading
+                stable = 1
+            time.sleep(0.08)
+        print("Audio: jack reading unsettled — assuming nothing plugged in")
+        return 0
+
     def poll_headset_detect(self):
         """Poll the 3.5 mm jack and auto-route on a stable plug change.
 
@@ -274,8 +432,8 @@ class AudioPlayer:
             return False
         # Nothing to read while the part is held in reset -- the I2C access
         # just errors ("No such device") once per poll. Detection resumes
-        # when the amp wakes, and the route is re-applied before the next
-        # sound plays, so it still comes out of the right output.
+        # when the amp wakes, and reinit_after_wake() re-reads the jack
+        # before the next sound plays, so the route is still right.
         if self._periph_idle:
             return False
         now = time.monotonic()
@@ -307,6 +465,8 @@ class AudioPlayer:
         wanted = self._wanted_route_from(self._last_hp_status)
         if wanted != self.audio_route and not self._audio.playing:
             self.set_audio_route(wanted)
+            if self._amp_soft_idle:
+                self._outputs_off()       # stay quiet until the next sound
             print("auto route: status=%d -> %s" %
                   (self._last_hp_status, wanted))
             return True
@@ -363,6 +523,11 @@ class AudioPlayer:
         print("Audio: playing", sound_file)
         # The amp may be sitting in reset from the idle timeout or a sleep.
         self.amp_wake()
+        # Or soft-idled: turn the route back on (re-applies our levels).
+        if self._amp_soft_idle:
+            self._amp_soft_idle = False
+            self._outputs_on()
+            print("Audio: outputs on (soft idle ended)")
         f = None
         try:
             f = open(sound_file, "rb")
@@ -402,6 +567,8 @@ class AudioPlayer:
             self._audio.stop()
             self._last_play_end = time.monotonic()
             print("Audio: done")
+            if self._amp_soft_idle_enabled:
+                self.amp_soft_idle()      # silent straight away
         except Exception as e:
             print("Audio: ERROR:", e)
         finally:

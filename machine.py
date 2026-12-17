@@ -432,8 +432,10 @@ class Machine:
             if enc is not None:
                 self._lang_last_pos = enc.position
 
-        wake_grace = self._config.get("wake_ignore_seconds", 1.0)
-        wake_until = 0
+        # After a wake, presses are ignored until every button is released
+        # (see _wake_gate_open), instead of for a fixed wake_ignore_seconds.
+        self._wake_gated = False
+        self._wake_released_since = None
 
         while True:
             # Blinka/PyGame: pump events + push the framebuffer to HDMI each
@@ -451,7 +453,7 @@ class Machine:
             button = self.input.poll()
             if button is not None:
                 self.sleep.activity()
-                if time.monotonic() >= wake_until:
+                if self._wake_gate_open():
                     if self._lang_active and enc_btn_down:
                         # Picker overlay is up and the press came from the
                         # encoder button → commit the highlighted language.
@@ -472,8 +474,9 @@ class Machine:
             else:
                 woke = self.sleep.check()
                 if woke:
-                    wake_until = time.monotonic() + wake_grace
-                    print("Wake grace: ignoring input for {}s".format(wake_grace))
+                    self._after_wake()
+                else:
+                    self._wake_gate_open()   # let the gate notice a release
             # Keyboard/encoder navigation: keep the highlight + hint text in
             # sync with the current selection as it moves between presses.
             if (self._has_encoder_nav
@@ -492,6 +495,58 @@ class Machine:
             # it hisses and draws current the whole time it is running.
             self.audio.poll_amp_idle()
             time.sleep(0.01)
+
+    # How long every button must read released before presses count again
+    # after a wake. Long enough to ride out contact bounce on the wake
+    # press, far shorter than the old fixed 1 s grace.
+    _WAKE_RELEASE_S = 0.05
+
+    def _after_wake(self):
+        """Post-wake work, run once by the main loop after sleep returns."""
+        # The wake press must not also act as a menu press. Rather than a
+        # fixed grace period, gate presses until every button is released.
+        self._wake_gated = True
+        self._wake_released_since = None
+        print("Wake: ignoring presses until all buttons are released")
+        # Sleep can cut the rail the codec sits on, so its registers may be
+        # gone. If sleep left the amp held in reset, play() -> amp_wake()
+        # reprograms the codec (reinit_after_wake) before the first sound,
+        # so doing it here only blocks input for ~0.64 s. Boards with no
+        # reset pin still reprogram right away.
+        if not getattr(self.audio, "_periph_idle", False):
+            self.audio.reinit_after_wake()
+
+    def _any_button_held(self):
+        """True while any physical button reads pressed."""
+        inp = self.input
+        if getattr(inp, "encoder_button_held", False):
+            return True
+        low = getattr(inp, "_direct_active_low", True)
+        for pin in getattr(inp, "_direct_buttons", None) or []:
+            if (not pin.value) if low else pin.value:
+                return True
+        for pin in getattr(inp, "_expander_pins", None) or []:
+            if not pin.value:               # expander buttons are active low
+                return True
+        return False
+
+    def _wake_gate_open(self):
+        """False until every button has read released for _WAKE_RELEASE_S
+        after a wake; True the rest of the time."""
+        if not self._wake_gated:
+            return True
+        if self._any_button_held():
+            self._wake_released_since = None
+            return False
+        now = time.monotonic()
+        if self._wake_released_since is None:
+            self._wake_released_since = now
+            return False
+        if now - self._wake_released_since >= self._WAKE_RELEASE_S:
+            self._wake_gated = False
+            print("Wake: buttons released, presses enabled")
+            return True
+        return False
 
     def _check_lang_encoder(self):
         """Encoder rotation enters/cycles the language picker overlay.

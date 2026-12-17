@@ -70,7 +70,10 @@ class InputManager:
 
         # USB HID keyboard (Fruit Jam DVI variant)
         self._kb_device = None
-        if config.get("input_type") == "USB_HID_KEYBOARD":
+        # Only _init_keyboard() sets the retry-timer state, so poll() must know
+        # whether it ran — encoder-only variants (FRUITJAM_V2) have no keyboard.
+        self._kb_enabled = config.get("input_type") == "USB_HID_KEYBOARD"
+        if self._kb_enabled:
             self._init_keyboard(config)
 
         # Wake button
@@ -83,6 +86,78 @@ class InputManager:
             self._wake_button.direction = digitalio.Direction.INPUT
             self._wake_button.pull = digitalio.Pull.UP
             self._last_wake = self._wake_button.value
+
+        # MSPM0 Seesaw button expander (optional, on the shared I2C bus).
+        # Buttons 0..7 map straight to menu selections 0..7. Probed at init —
+        # if the seesaw isn't powered/present the AAC just runs without it.
+        self._seesaw_i2c = None
+        if config.get("seesaw_buttons", False):
+            self._init_seesaw(i2c)
+
+    # Seesaw protocol: EVENT module 0x80, LEN=0x01, POP_ALL=0x02.
+    _SS_ADDR = 0x49
+    _SS_EVENT = 0x80
+    _SS_LEN = 0x01
+    _SS_POPALL = 0x02
+
+    def _init_seesaw(self, i2c):
+        """Probe for the seesaw at 0x49 and, if present, drain stale events."""
+        bus = i2c
+        if bus is None:
+            try:
+                import board
+                bus = board.STEMMA_I2C()
+            except Exception as e:
+                print("Seesaw: no I2C bus ({})".format(e))
+                return
+        try:
+            if not bus.try_lock():
+                print("Seesaw: I2C busy at init, skipping")
+                return
+            try:
+                present = self._SS_ADDR in bus.scan()
+                if present:
+                    # drain any power-on / selftest events so the first real
+                    # press isn't preceded by stale data
+                    bus.writeto(self._SS_ADDR,
+                                bytes([self._SS_EVENT, self._SS_POPALL]))
+                    bus.readfrom_into(self._SS_ADDR, bytearray(16))
+            finally:
+                bus.unlock()
+        except Exception as e:
+            print("Seesaw: probe failed ({})".format(e))
+            return
+        if present:
+            self._seesaw_i2c = bus
+            print("Seesaw button expander: found at 0x49 (buttons -> menu)")
+        else:
+            print("Seesaw button expander: not present (skipping)")
+
+    def _check_seesaw(self):
+        """Newest seesaw button id (0..7) from its EVENT FIFO -> menu index."""
+        bus = self._seesaw_i2c
+        if bus is None:
+            return None
+        try:
+            if not bus.try_lock():       # bus busy (e.g. DAC) — try next poll
+                return None
+            try:
+                bus.writeto(self._SS_ADDR, bytes([self._SS_EVENT, self._SS_LEN]))
+                ln = bytearray(1)
+                bus.readfrom_into(self._SS_ADDR, ln)
+                n = ln[0]
+                if not n:
+                    return None
+                data = bytearray(n)
+                bus.writeto(self._SS_ADDR,
+                            bytes([self._SS_EVENT, self._SS_POPALL]))
+                bus.readfrom_into(self._SS_ADDR, data)
+            finally:
+                bus.unlock()
+        except OSError:
+            return None
+        evs = [b for b in data if b < 8]    # ignore selftest markers (>=8)
+        return evs[-1] if evs else None
 
     def _init_touch(self, config, i2c):
         """Initialize capacitive touch controller."""
@@ -346,6 +421,8 @@ class InputManager:
 
     def _check_keyboard(self):
         """Poll the USB keyboard. Returns button index or None."""
+        if not self._kb_enabled:
+            return None
         if self._kb_device is None:
             now = time.monotonic()
             if now < self._kb_next_attempt:
@@ -440,6 +517,12 @@ class InputManager:
 
         # Wake button
         result = self._check_wake()
+        if result is not None:
+            self._last_press_time = now
+            return result
+
+        # MSPM0 Seesaw buttons (0..7 -> menu selections)
+        result = self._check_seesaw()
         if result is not None:
             self._last_press_time = now
             return result

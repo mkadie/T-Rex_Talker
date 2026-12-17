@@ -11,6 +11,76 @@ import busio
 import board
 
 
+# Board backgrounds are kept in RAM after first use (AnimePipBoy): a
+# full-screen paint from an OnDiskBitmap decodes every 24-bit pixel from
+# flash (~930 ms on the 160x128 ST7735R); from a RAM Bitmap it is ~140 ms.
+# ~41 KB per 160x128 board; the Fruit Jam has megabytes of PSRAM free.
+_BG_CACHE_MAX = 8
+
+
+# ST7735R init with datasheet-style waits (AnimePipBoy, config
+# st7735_fast_init). Same commands as adafruit_st7735r; only the delays
+# differ: SWRESET 150->120 ms, SLPOUT 500->120 ms, DISPON 100->20 ms.
+# Saves ~490 ms on every panel init -- boot, and each wake that cut the
+# rail. Verified on the ZJY180SN00 panel across real rail cuts.
+_ST7735R_FAST_INIT = (
+    b"\x01\x80\x78"                        # SWRESET, 120 ms
+    b"\x11\x80\x78"                        # SLPOUT, 120 ms
+    b"\xb1\x03\x01\x2c\x2d"                # FRMCTR1
+    b"\xb2\x03\x01\x2c\x2d"                # FRMCTR2
+    b"\xb3\x06\x01\x2c\x2d\x01\x2c\x2d"    # FRMCTR3
+    b"\xb4\x01\x07"                        # INVCTR
+    b"\xc0\x03\xa2\x02\x84"                # PWCTR1
+    b"\xc1\x01\xc5"                        # PWCTR2
+    b"\xc2\x02\x0a\x00"                    # PWCTR3
+    b"\xc3\x02\x8a\x2a"                    # PWCTR4
+    b"\xc4\x02\x8a\xee"                    # PWCTR5
+    b"\xc5\x01\x0e"                        # VMCTR1
+    b"\x20\x00"                            # INVOFF
+    b"\x36\x01\x18"                        # MADCTL
+    b"\x3a\x01\x05"                        # COLMOD 16-bit
+    b"\xe0\x10\x02\x1c\x07\x12\x37\x32\x29\x2d\x29\x25\x2b\x39\x00\x01\x03\x10"
+    b"\xe1\x10\x03\x1d\x07\x06\x2e\x2c\x29\x2d\x2e\x2e\x37\x3f\x00\x00\x02\x10"
+    b"\x13\x80\x0a"                        # NORON, 10 ms
+    b"\x29\x80\x14"                        # DISPON, 20 ms
+)
+
+
+def _load_bmp565(path):
+    """Read an uncompressed 24-bit BMP into an RGB565 displayio.Bitmap.
+
+    Returns (bitmap, pixel_shader), or None for any other BMP format so the
+    caller can fall back to OnDiskBitmap.
+    """
+    import struct
+    with open(path, "rb") as f:
+        hdr = f.read(54)
+        if len(hdr) < 54 or hdr[:2] != b"BM":
+            return None
+        off = struct.unpack_from("<I", hdr, 10)[0]
+        w, h = struct.unpack_from("<ii", hdr, 18)
+        bpp = struct.unpack_from("<H", hdr, 28)[0]
+        comp = struct.unpack_from("<I", hdr, 30)[0]
+        if bpp != 24 or comp != 0:
+            return None
+        bottom_up = h > 0
+        h = abs(h)
+        row = bytearray((w * 3 + 3) & ~3)  # BMP rows pad to 4 bytes
+        bmp = displayio.Bitmap(w, h, 65536)
+        f.seek(off)
+        for r in range(h):
+            f.readinto(row)
+            y = h - 1 - r if bottom_up else r
+            for x in range(w):
+                i = x * 3
+                bmp[x, y] = (((row[i + 2] & 0xF8) << 8)
+                             | ((row[i + 1] & 0xFC) << 3)
+                             | (row[i] >> 3))
+    shader = displayio.ColorConverter(
+        input_colorspace=displayio.Colorspace.RGB565)
+    return bmp, shader
+
+
 def _pin(name):
     """Resolve pin name string to board pin. Returns None if name is None."""
     if name is None:
@@ -56,6 +126,9 @@ class DisplayManager:
             self._init_blinka_pygame(config)
         else:
             self._init_spi_display(config, spi)
+
+        # path -> (bitmap, pixel_shader) for board backgrounds in RAM
+        self._bg_cache = {}
 
         # Display group
         self._splash = displayio.Group()
@@ -163,7 +236,21 @@ class DisplayManager:
         # Display driver — select by type
         display_type = config.get("display_type", "ILI9341")
 
-        if display_type == "ST7735R":
+        if display_type == "ST7735R" and config.get("st7735_fast_init", False):
+            from busdisplay import BusDisplay
+            init = _ST7735R_FAST_INIT + (
+                b"\x36\x01\xc0" if config.get("st7735_bgr", False)
+                else b"\x36\x01\xc8")         # MADCTL as ST7735R(bgr=) sends
+            self._display = BusDisplay(
+                self._display_bus,
+                init,
+                width=self._width,
+                height=self._height,
+                colstart=config.get("st7735_colstart", 0),
+                rowstart=config.get("st7735_rowstart", 0),
+                rotation=config["display_rotation"],
+            )
+        elif display_type == "ST7735R":
             from adafruit_st7735r import ST7735R
             self._display = ST7735R(
                 self._display_bus,
@@ -306,8 +393,20 @@ class DisplayManager:
         import gc
         print("Loading background:", image_path)
         gc.collect()
-        odb = displayio.OnDiskBitmap(image_path)
-        face = displayio.TileGrid(odb, pixel_shader=odb.pixel_shader)
+        cached = self._bg_cache.get(image_path)
+        if cached is None and len(self._bg_cache) < _BG_CACHE_MAX:
+            try:
+                cached = _load_bmp565(image_path)
+            except MemoryError:
+                cached = None
+            if cached is not None:
+                self._bg_cache[image_path] = cached
+        if cached is not None:
+            odb = cached[0]
+            face = displayio.TileGrid(cached[0], pixel_shader=cached[1])
+        else:
+            odb = displayio.OnDiskBitmap(image_path)
+            face = displayio.TileGrid(odb, pixel_shader=odb.pixel_shader)
         # Success — now clear and swap
         while len(self._splash):
             self._splash.pop()
@@ -353,6 +452,18 @@ class DisplayManager:
         if self._text_mode:
             return
         if not hasattr(self, '_menu_bg_face') or self._menu_bg_face is None:
+            return
+        # Already showing exactly the menu layers (no zoom image or
+        # subprogram layer up): re-adding them would mark the whole screen
+        # dirty and force a full repaint for nothing — after every word
+        # press and before every navigation's own background load.
+        layers = [self._menu_bg_face]
+        if self._highlight is not None:
+            layers.append(self._highlight)
+        if self._text_area is not None:
+            layers.append(self._text_area)
+        if len(self._splash) == len(layers) and all(
+                self._splash[i] is layer for i, layer in enumerate(layers)):
             return
         while len(self._splash):
             self._splash.pop()
@@ -497,7 +608,8 @@ class DisplayManager:
             return False
         try:
             displayio.release_displays()
-            time.sleep(0.1)
+            # No extra pause here: the sleep manager has already waited
+            # full_power_settle_ms for the rail (AnimePipBoy, -100 ms).
             # Hand back the existing SPI bus: it survives the rail cut (the
             # MCU pins never lost power), and re-claiming SCK/MOSI/MISO
             # would collide with the bus this object already holds.
