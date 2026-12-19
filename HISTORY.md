@@ -143,6 +143,10 @@ I didn't start with a blank prompt. I started by giving Claude my
 personal Python library and telling it my coding standards, including
 what I wanted to improve on. That became the basis of how I work with AI.
 
+The library came before the AI. I often start from a working example, so
+it has sample and open source code in it too, and the credit for that
+belongs to the people who wrote it.
+
 I bring the problem, the design and the experience. I use the AI like a
 junior engineer: directed builds, then interactive research and
 development. I test on real hardware, and the final call is mine.
