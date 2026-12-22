@@ -4,7 +4,7 @@
 - **Michael Kadie** ([@mkadie](https://github.com/mkadie)) — Hardware design, software architecture, 3D modeling, and original concept. Background: built 2 speech boards for children with special needs in the early 1990s.
 
 ## Software
-- **Claude Code** (Anthropic) — AI pair programming for V3.0 software development
+- **Claude Code** (Anthropic) — AI pair programming for V3.0 software development ([how I work with AI](HISTORY.md#how-i-work-with-ai))
 - **Adafruit** — CircuitPython language, libraries, and tutorials (https://www.adafruit.com/)
 - **CircuitPython community** — Open-source embedded Python platform
 

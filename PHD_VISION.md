@@ -7,10 +7,25 @@ T-Rex Talk is shifting from a single tool to a diverse set of communication devi
 ## Research Motivation: The Problem of Abandonment
 Proprietary assistive tech carries a high risk of technological abandonment. If a company shuts down or a model is discontinued, the user loses their "voice."
 
-* The Open Source Imperative: I believe open source is the only ethical path for AAC. It ensures that the user is never left abandoned by corporate cycles.
+* The Open Source Imperative: I believe open source is the only ethical path for AAC. It ensures that the user is never left abandoned by corporate cycles. That's why the AAC core is open source, and stays open source.
 * The Maker Advantage: By leveraging the global maker movement, we can now collaborate across the world to affordably iterate on software, electronics, and physical interfaces (like 3D-printed buttons). T-Rex Talk lives at the intersection of these three disciplines.
 
-## Proposed Research Pillars## 1. From Stop-Gap to Bespoke Systems
+## Keeping the Core Open
+The AAC core in this repository is open source under the MIT license, and it stays that way.
+
+What isn't fully open source is some of the firmware and add-ons we're building around it. Those are free for noncommercial use, and we still publish them. The reasons boil down to money:
+
+* The need is real. People on the front lines of eldercare and emergency medicine have asked for these devices. They want to buy them, because buying implies support and an expectation that we'll still be here.
+* The bar is real. Anything to do with medical care needs proper testing, certification and insurance before a facility can embrace it. That is appropriate, and it costs more than I can comfortably pay for myself.
+* The funding has conditions. Most of the grants and fellowships I've found want a path to commercialization within the period of the grant.
+
+What doesn't change: we publish everything, including schematics and firmware, so every device comes with a real right to repair. Nobody loses their voice because we stopped making something.
+
+I planned on doing this for the rest of my life. I didn't plan on being asked for certified devices or mass manufacturing. My vision is still one unmet need at a time.
+
+## Proposed Research Pillars
+
+## 1. From Stop-Gap to Bespoke Systems
 I am interested in how "found" objects—like dog-talking buttons—can serve as immediate communication bridges while waiting for professional therapy. My research will study how we can transition these low-cost, 2-part-plus-print builds into sophisticated, personalized communication suites.
 ## 2. The Collaborative "Toolbox"
 We don't know what we don't know, but a global community might. By sharing and publishing our hardware designs and software, we can:
