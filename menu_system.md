@@ -365,6 +365,7 @@ for placeholder/spacer items).
 | **Navigate to submenu** | `submenu` | Menu filename | `submenu = food.menu` |
 | **Navigate to list** | `list` | Menu filename (type=list) | `list = food.menu` |
 | **Go back** | `back` | (no value needed) | `back =` |
+| **Switch home menu** | `home_menu` | Menu filename; becomes the new root (Back never returns to the old one). Used by the language picker, `languages_fruitjam.menu` | `home_menu = base_fruitjam_he.menu` |
 | **Speak text (TTS)** | `speak` | Text for text-to-speech (future) | `speak = I want chocolate milk` |
 | **Display animation** | `animation` | Animation filename (future) | `animation = happy.gif` |
 

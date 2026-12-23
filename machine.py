@@ -767,7 +767,8 @@ class Machine:
             return
 
         # Keep zoom image visible for at least 3 seconds (only if zoom shown)
-        has_nav = "submenu" in item or "list" in item or "back" in item
+        has_nav = ("submenu" in item or "list" in item or "back" in item
+                   or "home_menu" in item)
         if not has_nav and item.get("image") and self.action._zoom_enabled:
             elapsed = time.monotonic() - press_start
             if elapsed < 3:
@@ -811,6 +812,12 @@ class Machine:
                 print("Navigated to:", self._menu_stack.name)
             except Exception as e:
                 print("Navigation error:", e)
+        elif nav.startswith("home:"):
+            # `home_menu = X.menu`: X becomes the root of a fresh stack, so
+            # Back never returns to the old home. The language picker uses
+            # it: every language has its own home menu and food submenu.
+            menu_file = nav.split(":", 1)[1]
+            self._switch_home_menu(menu_file)
         elif nav.startswith("subprogram:"):
             # Launch a Python subprogram (stim game, helper, etc.)
             # Menu stack is NOT touched — on return we redraw the
@@ -826,6 +833,30 @@ class Machine:
                     self._update_text_for_index(self.input.selected_index)
             except Exception as e:
                 print("Menu redraw error:", e)
+
+    def _switch_home_menu(self, menu_file):
+        from menu_parser import MenuStack
+        old = self._menu_stack
+        # Retry: a first read of a .menu file can race on flash.
+        for attempt in range(3):
+            try:
+                self._menu_stack = MenuStack(
+                    self._menus_dir, menu_file, storage=self.storage)
+                self._build_grid()
+                break
+            except Exception as e:
+                print("Home menu: load attempt", attempt + 1, "failed:", e)
+                time.sleep(0.1)
+        else:
+            print("Home menu: gave up on", menu_file)
+            self._menu_stack = old
+            self._build_grid()
+        self.display.restore_background()
+        self._update_display()
+        self._reset_selection()
+        if self._has_encoder_nav:
+            self.display.set_highlight(self.input.selected_index)
+        print("Home menu:", self._menu_stack.name)
 
     def _resolve_path(self, path):
         """Resolve a menu-relative path to an absolute device path.

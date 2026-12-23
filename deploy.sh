@@ -91,10 +91,9 @@ deploy_to() {
 
         # Button sounds
         mkdir -p "$mount/button_sounds"
-        for f in "$SCRIPT_DIR"/button_sounds/*.mp3; do
-            [ -f "$f" ] && cp "$f" "$mount/button_sounds/"
-        done
-        echo "  Button sounds deployed"
+        # Recursive: each language's phrases live in button_sounds/<code>/.
+        cp -r "$SCRIPT_DIR/button_sounds/." "$mount/button_sounds/"
+        echo "  Button sounds deployed (incl. language folders)"
 
         # Copying never removes, so a renamed asset leaves its old name on
         # the device forever -- that is how retired board art kept shipping.

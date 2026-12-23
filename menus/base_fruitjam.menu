@@ -1,9 +1,11 @@
 # ===================================================
 #  Base Menu — FruitJam (3x2 grid, 160x128)
 #
-#  Artwork is the Moana icon set; the two cells with no Moana equivalent
-#  (WC, Food/Drink) are generated type tiles in the same palette. Regenerate
-#  the whole set with:  python3 make_base_icons.py
+#  Artwork is the Moana icon set; cells with no Moana equivalent are
+#  generated tiles in the same palette. The $ and speech-bubble tiles
+#  (cells 4, 5) come from tools/make_animepipboy_icons.py.
+#
+#  Swap Language opens the language picker (languages_fruitjam.menu).
 #
 #  Layout (3 columns × 2 rows):
 #
@@ -12,7 +14,8 @@
 #  |          |          |Thank You |
 #  |    1     |    2     |    3     |
 #  +----------+----------+----------+
-#  | Bathroom |   Play   |Food/Drink|
+#  | How much |   Swap   |Food/Drink|
+#  | for that?| Language |          |
 #  |    4     |    5     |    6     |
 #  +----------+----------+----------+
 # ===================================================
@@ -50,18 +53,18 @@ position = 3
 
 # ----- Bottom Row -----
 
-[bathroom]
-label = Bathroom
-text_description = I need the bathroom
-image = images/base/bathroom.bmp
-sound = /button_sounds/bathroom.mp3
+[howmuch]
+label = How much for that?
+text_description = How much for that?
+image = images/base/howmuch.bmp
+sound = /button_sounds/how_much_for_that.mp3
 position = 4
 
-[play]
-label = Play
-text_description = I want to play
-image = images/base/play.bmp
-sound = /button_sounds/play.mp3
+[swaplang]
+label = Swap Language
+text_description = Choose a language
+image = images/base/swaplang.bmp
+submenu = languages_fruitjam.menu
 position = 5
 
 [fooddrink]

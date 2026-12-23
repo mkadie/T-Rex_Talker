@@ -57,8 +57,10 @@ def walk(root, start, seen, problems):
             if not os.path.exists(target):
                 problems.append((start, key, value))
 
-    for value in refs(path, "submenu"):
-        walk(root, value, seen, problems)
+    # home_menu (language picker) replaces the stack with another root.
+    for key in ("submenu", "home_menu"):
+        for value in refs(path, key):
+            walk(root, value, seen, problems)
 
 
 def main(argv):
