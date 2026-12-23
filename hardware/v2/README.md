@@ -1,12 +1,12 @@
 # Talker V2 boards (October 2025)
 
-These are the previous boards, kept here for reference. **To build a Talker, use the V3 boards** in
+These boards are the second hardware release of the T-Rex Talker, kept here for reference. **To build a Talker, use the V3 boards** in
 [`../boards-routed-2026-12-05/`](../boards-routed-2026-12-05/). We made a lot of improvements between V2 and V3.
 
 | File | What it is |
 |---|---|
 | `T-Rex-Talker-V2-base.epro` | Base board, marked "V 2.0 2025/10/8": schematic and board layout |
-| `T-Rex-Talker-V2-daughterboard.epro` | Daughterboard for the screen, rotary encoder and speakers. Its marking still says "V 1.0 2025/7/8" |
+| `T-Rex-Talker-V2-daughterboard.epro` | Daughterboard for the screen, rotary encoder and speakers. It is marked "V 1.0 2025/7/8" because it was the first version of that board |
 
 These are EasyEDA Pro project files. Import them into [EasyEDA Pro](https://pro.easyeda.com) to open them. Both boards are
 56.1 x 76.2 mm with two copper layers.
@@ -22,12 +22,12 @@ These are EasyEDA Pro project files. Import them into [EasyEDA Pro](https://pro.
 | Copper layers | 2 | 4 |
 | Base board size | 56.1 x 76.2 mm | 54.0 x 85.7 mm |
 | Based on | Our own board around a Pico | Adafruit Fruit Jam |
-| Design tool | EasyEDA Pro | Autodesk Fusion |
+| Design files | EasyEDA Pro (`.epro`) | EAGLE (`.sch` and `.brd`) |
 
 Both versions have extra PSRAM memory, a microSD slot and a battery charger (on the daughterboard in V3). The V2 base
 also has a motion sensor (LSM6DSL) and a battery gauge (BQ27220), which the V3 boards do not have.
 
-"V2" here means the boards, not version 2.0 of the software.
+"V2" here means the hardware release, not version 2.0 of the software.
 
 Licence: [CC BY-SA 3.0](../../LICENSE-HARDWARE.txt). Library parts keep their owners' terms; see
 [NOTICE.md](../../NOTICE.md).
