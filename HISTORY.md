@@ -136,3 +136,23 @@ making AAC devices accessible and customizable by teachers and parents.
 
 The name "T-Rex Talk" reflects the goal: giving a voice to those who
 need one, with the strength and persistence of a T-Rex.
+
+## How I Work with AI
+
+I didn't start with a blank prompt. I started by giving Claude my
+personal Python library and telling it my coding standards, including
+what I wanted to improve on. That became the basis of how I work with AI.
+
+The library came before the AI. I often start from a working example, so
+it has sample and open source code in it too, and the credit for that
+belongs to the people who wrote it.
+
+I bring the problem, the design and the experience. I use the AI like a
+junior engineer: directed builds, then interactive research and
+development. I test on real hardware, and the final call is mine.
+
+The work is older than the collaboration. Versions 1.0 and 2.0 came
+first, and the version 2 code is kept in the
+[v2-archive branch](https://github.com/mkadie/T-Rex_Talker/tree/v2-archive).
+Version 3.0 (March 2026) is the rewrite I did with Claude Code. Commits
+the AI helped with say so.

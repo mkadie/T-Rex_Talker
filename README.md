@@ -1,4 +1,4 @@
-# T-Rex Talk — AAC Communication Device
+# T-Rex Talker — AAC Communication Device
 
 An open-source Augmentative and Alternative Communication (AAC) device
 that helps people communicate by pressing pictures on a screen. When a
@@ -6,6 +6,12 @@ picture is pressed, the device speaks a word or phrase out loud.
 
 **No programming knowledge needed.** Teachers and parents customize
 the device by editing simple text files.
+
+## Licensing
+
+The hardware and the firmware are both open source. The hardware (boards, schematics, case) is
+under [CC BY-SA 3.0](LICENSE-HARDWARE.txt), the same licence as the Adafruit Fruit Jam that the base board is adapted from.
+The firmware and software are under [MIT](LICENSE). [NOTICE.md](NOTICE.md) lists each folder and the third-party parts.
 
 ![T-Rex Talk devices in 3D printed cases](docs/images/trex_talk_devices.jpg)
 *Four T-Rex Talk devices in custom 3D printed cases — touch screen and encoder variants*
@@ -57,6 +63,7 @@ the device by editing simple text files.
 | [HISTORY.md](HISTORY.md) | Project version history |
 | [NOTES.md](NOTES.md) | Development notes and future plans |
 | [Credits.md](Credits.md) | Contributors and acknowledgments |
+Link to google docs schedule of events https://docs.google.com/document/d/1B_Ffg2c_vWS-k63qlIgnEBgbQ5qvtrQ6X7UFEZSzED0/edit?usp=sharing
 
 ## Project Structure
 
@@ -107,7 +114,7 @@ See [help_wanted.md](help_wanted.md) for ways to contribute:
 
 ## License
 
-MIT License — see [LICENSE](LICENSE)
+See [Licensing](#licensing) at the top.
 
 ## Project History
 

@@ -1,17 +1,5 @@
-# ---------------------------------------------------------------------------
-# Modified file — originally from T-Rex Talker (https://github.com/mkadie).
-#
-# Upstream license: MIT.
-#     Copyright (c) T-Rex Talker contributors. All rights reserved under MIT.
-#     Permission is hereby granted, free of charge, to any person obtaining
-#     a copy of the upstream software and associated documentation files,
-#     to deal in the Software without restriction, subject to the conditions
-#     in the upstream LICENSE file. See ../NOTICE for the full MIT text.
-#
-# Modifications in this file were added as part of T-Rex Talker Interactive
-# and are licensed under the PolyForm Noncommercial License 1.0.0.
-# See ../LICENSE for terms and ../upstream_patches/README.md for what changed.
-# ---------------------------------------------------------------------------
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2025-2026 Michael Kadie. See the LICENSE file in the repository root.
 """Machine — top-level AAC device orchestrator.
 
 Initializes all hardware subsystems from a named variant config,
@@ -951,6 +939,9 @@ class Machine:
             # Allow "stim_games.foo" dotted form too
             cfg_path = cfg_path.replace(".", "/") if "/" not in cfg_path else cfg_path
         if cfg_path:
+            # Ensure absolute so _resolve_path doesn't prepend /menus
+            if not cfg_path.startswith("/"):
+                cfg_path = "/" + cfg_path
             resolved = self._resolve_path(cfg_path)
             try:
                 header, sections = load_game_cfg(resolved)
