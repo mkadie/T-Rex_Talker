@@ -4,7 +4,7 @@ The hardware and the firmware are both open source.
 
 | Part | Folders and file types | Licence |
 |---|---|---|
-| Hardware | `hardware/` and `case/`: schematics (`.sch`), board layouts (`.brd`), netlists (`.xlsx`), pin maps, CAD (`.f3z`, `.step`) and hardware notes. Also `custom_processor_description.md` | [CC BY-SA 3.0](LICENSE-HARDWARE.txt) |
+| Hardware | `hardware/` and `case/`: schematics (`.sch`), board layouts (`.brd`), EasyEDA projects (`.epro`), netlists (`.xlsx`), pin maps, CAD (`.f3z`, `.step`) and hardware notes. Also `custom_processor_description.md` | [CC BY-SA 3.0](LICENSE-HARDWARE.txt) |
 | Firmware, software and everything else | All other folders and files, and the scripts in `hardware/tools/` | [MIT](LICENSE) |
 
 The third-party material listed below keeps its own licence.
@@ -32,7 +32,7 @@ Adafruit asks that the text of its README goes with any copy. It is in
 | `AssistiveBaseFruit JamCompatible` files | Adafruit Fruit Jam design | CC BY-SA 3.0 |
 | Library parts inside the `.sch` and `.brd` files | SparkFun parts | CC BY-SA 3.0 or 4.0, as stated in the files |
 | Library parts inside the `.sch` and `.brd` files | microBuilder parts | Public domain, as stated in the files |
-| Library parts inside the `.sch` and `.brd` files | A SamacSys part, and Adafruit, Autodesk/EAGLE and EasyEDA library parts | Their owners' terms |
+| Library parts inside the `.sch`, `.brd` and `.epro` files | A SamacSys part, and Adafruit, Autodesk/EAGLE and EasyEDA library parts | Their owners' terms |
 | `case/Pocket/` | 3D models of bought parts, such as connectors, a rotary encoder and resistors (EasyEDA models), shown for fit | Their owners' terms |
 | `fruit_jam_720p/lib/adafruit_fruitjam/peripherals.py` | Adafruit library by Tim Cocks, changed here | MIT |
 | `button_sounds/`, `menus/sounds/` and other voice files | English made with Google Text-to-Speech (gTTS), Thai made with poppop.ai | Those services' terms |
