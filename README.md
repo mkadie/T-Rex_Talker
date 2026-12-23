@@ -7,6 +7,12 @@ picture is pressed, the device speaks a word or phrase out loud.
 **No programming knowledge needed.** Teachers and parents customize
 the device by editing simple text files.
 
+## Licensing
+
+The hardware and the firmware are both open source. The hardware (boards, schematics, case) is
+under [CC BY-SA 3.0](LICENSE-HARDWARE.txt), the same licence as the Adafruit Fruit Jam that the base board is adapted from.
+The firmware and software are under [MIT](LICENSE). [NOTICE.md](NOTICE.md) lists each folder and the third-party parts.
+
 ![T-Rex Talk devices in 3D printed cases](docs/images/trex_talk_devices.jpg)
 *Four T-Rex Talk devices in custom 3D printed cases — touch screen and encoder variants*
 
@@ -108,7 +114,7 @@ See [help_wanted.md](help_wanted.md) for ways to contribute:
 
 ## License
 
-MIT License — see [LICENSE](LICENSE)
+See [Licensing](#licensing) at the top.
 
 ## Project History
 
