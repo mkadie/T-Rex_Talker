@@ -18,6 +18,9 @@ joining) are available:
     in that font. Shaping and direction are baked into the glyph, so the
     device needs no bidi or shaping code.
     Right-to-left menus also set `hint_align = right`.
+  * Bathroom layout (unit 2): base_board_bath_<code>.bmp also translates
+    the WC tile, and base_fruitjam_bath_<code>.menu is made from
+    base_fruitjam_bath.menu the same way.
   * Menus. base_fruitjam_<code>.menu and food_fruitjam_<code>.menu are
     regenerated from the English menus: same cells, the language's sounds
     (button_sounds/<code>/, see make_language_phrases.py), board, hint
@@ -58,7 +61,7 @@ TEXT = {
         "script": "latin", "name": "Italian",
         "board": {"water": "ACQUA", "apple": "MELA", "milk": "LATTE",
                   "banana": "BANANA", "cracker": "CRACKER",
-                  "back_button": "INDIETRO",
+                  "back_button": "INDIETRO", "bathroom": "BAGNO",
                   "fooddrink": ("CIBO", "BEVANDE")},
         "hint": {"yes": "Sì", "no": "No",
                  "thankyou": "Per favore e grazie",
@@ -67,13 +70,14 @@ TEXT = {
                  "fooddrink": "Cibo e bevande",
                  "water": "Voglio dell'acqua", "apple": "Voglio una mela",
                  "milk": "Voglio del latte", "banana": "Voglio una banana",
-                 "cracker": "Voglio un cracker", "back_button": "Indietro"},
+                 "cracker": "Voglio un cracker", "back_button": "Indietro",
+                 "bathroom": "Devo andare in bagno"},
     },
     "he": {
         "script": "he", "name": "Hebrew",
         "board": {"water": "מים", "apple": "תפוח", "milk": "חלב",
                   "banana": "בננה", "cracker": "קרקר",
-                  "back_button": "חזרה",
+                  "back_button": "חזרה", "bathroom": "שירותים",
                   "fooddrink": ("אוכל", "ושתייה")},
         "hint": {"yes": "כן", "no": "לא",
                  "thankyou": "בבקשה ותודה",
@@ -82,13 +86,14 @@ TEXT = {
                  "fooddrink": "אוכל ושתייה",
                  "water": "אפשר מים?", "apple": "אפשר תפוח?",
                  "milk": "אפשר חלב?", "banana": "אפשר בננה?",
-                 "cracker": "אפשר קרקר?", "back_button": "חזרה"},
+                 "cracker": "אפשר קרקר?", "back_button": "חזרה",
+                 "bathroom": "שירותים, בבקשה"},
     },
     "ar": {
         "script": "ar", "name": "Arabic",
         "board": {"water": "ماء", "apple": "تفاحة", "milk": "حليب",
                   "banana": "موزة", "cracker": "بسكويت",
-                  "back_button": "رجوع",
+                  "back_button": "رجوع", "bathroom": "حمام",
                   "fooddrink": ("طعام", "وشراب")},
         "hint": {"yes": "نعم", "no": "لا",
                  "thankyou": "من فضلك، وشكراً",
@@ -97,13 +102,14 @@ TEXT = {
                  "fooddrink": "طعام وشراب",
                  "water": "أريد ماءً", "apple": "أريد تفاحة",
                  "milk": "أريد حليباً", "banana": "أريد موزة",
-                 "cracker": "أريد بسكويتاً", "back_button": "رجوع"},
+                 "cracker": "أريد بسكويتاً", "back_button": "رجوع",
+                 "bathroom": "أحتاج إلى الحمام"},
     },
     "ja": {
         "script": "ja", "name": "Japanese",
         "board": {"water": "おみず", "apple": "りんご", "milk": "ぎゅうにゅう",
                   "banana": "バナナ", "cracker": "クラッカー",
-                  "back_button": "もどる",
+                  "back_button": "もどる", "bathroom": "トイレ",
                   "fooddrink": ("たべもの", "のみもの")},
         "hint": {"yes": "はい", "no": "いいえ",
                  "thankyou": "おねがいします、ありがとう",
@@ -112,7 +118,8 @@ TEXT = {
                  "fooddrink": "たべもの・のみもの",
                  "water": "おみず", "apple": "りんご",
                  "milk": "ぎゅうにゅう", "banana": "バナナ",
-                 "cracker": "クラッカー", "back_button": "もどる"},
+                 "cracker": "クラッカー", "back_button": "もどる",
+                 "bathroom": "トイレにいきたい"},
     },
 }
 
@@ -171,6 +178,18 @@ def make_boards(code, spec):
     draw_centred(d, 133, 88, l1, s, 38, big)
     draw_centred(d, 133, 104, l2, s, 38, big)
     im.save(os.path.join(HERE, "menus/images/base/base_board_%s.bmp" % code))
+    # Bathroom layout (unit 2): same Food/Drink tile, plus the WC tile in
+    # cell 4.
+    im = Image.open(os.path.join(HERE, "menus/images/base/base_board_bath.bmp"))
+    im = im.convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.rectangle((113, 74, 153, 117), fill=CREAM)
+    draw_centred(d, 133, 88, l1, s, 38, big)
+    draw_centred(d, 133, 104, l2, s, 38, big)
+    d.rectangle((6, 74, 46, 117), fill=CREAM)
+    draw_centred(d, 26, 96, spec["board"]["bathroom"], s, 38, big + 3)
+    im.save(os.path.join(HERE,
+                         "menus/images/base/base_board_bath_%s.bmp" % code))
 
 
 def glyph_bitmap(text, script):
@@ -275,8 +294,12 @@ def translate_menu(src, dst, code, spec, index, kind):
 def main(argv):
     codes = [a for a in argv if a in TEXT] or list(TEXT)
     base_src, food_src = "menus/base_fruitjam.menu", "menus/food_fruitjam.menu"
+    bath_src = "menus/base_fruitjam_bath.menu"
     order = sections(os.path.join(HERE, base_src)) + \
         sections(os.path.join(HERE, food_src))
+    # New cells go last so existing glyph numbers never move.
+    order += [k for k in sections(os.path.join(HERE, bath_src))
+              if k not in order]
     previews = []
     for code in codes:
         spec = TEXT[code]
@@ -286,8 +309,10 @@ def main(argv):
                        code, spec, index, "base")
         translate_menu(food_src, "menus/food_fruitjam_%s.menu" % code,
                        code, spec, index, "food")
+        translate_menu(bath_src, "menus/base_fruitjam_bath_%s.menu" % code,
+                       code, spec, index, "base")
         previews.append((code, glyphs))
-        print(code, "boards, hints_%s.bdf (%d phrases), 2 menus"
+        print(code, "boards, hints_%s.bdf (%d phrases), 3 menus"
               % (code, len(glyphs)))
     if "--preview" in argv:
         rows = sum(len(g) for _, g in previews)

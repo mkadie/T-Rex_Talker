@@ -1,0 +1,69 @@
+# ===================================================
+#  Language picker (Bathroom layout) — FruitJam (3x2 grid, 160x128)
+#
+#  Twin of languages_fruitjam.menu for the Bathroom home layout
+#  (base_fruitjam_bath*.menu). Opened by "Swap Language" there. Choosing a
+#  language plays its name in that language, then `home_menu` makes that
+#  language's base menu the new root (machine.py _switch_home_menu), so
+#  Back from there never returns to the old language. Back here returns
+#  to the menu you came from.
+#
+#  Board art: make_language_board.py. Audio: make_language_phrases.py.
+#
+#  +----------+----------+----------+
+#  | English  |  日本語  |  עברית   |
+#  |    1     |    2     |    3     |
+#  +----------+----------+----------+
+#  | العربية  | Italiano |  ← Back  |
+#  |    4     |    5     |    6     |
+#  +----------+----------+----------+
+# ===================================================
+
+[menu]
+name = Languages
+text_description = Choose a language
+type = grid
+columns = 3
+rows = 2
+background = images/languages/languages_board.bmp
+
+[english]
+label = English
+text_description = English
+sound = /button_sounds/lang_en.mp3
+home_menu = base_fruitjam_bath.menu
+position = 1
+
+[japanese]
+label = Japanese
+text_description = Japanese
+sound = /button_sounds/ja/lang_ja.mp3
+home_menu = base_fruitjam_bath_ja.menu
+position = 2
+
+[hebrew]
+label = Hebrew
+text_description = Hebrew
+sound = /button_sounds/he/lang_he.mp3
+home_menu = base_fruitjam_bath_he.menu
+position = 3
+
+[arabic]
+label = Arabic
+text_description = Arabic
+sound = /button_sounds/ar/lang_ar.mp3
+home_menu = base_fruitjam_bath_ar.menu
+position = 4
+
+[italian]
+label = Italian
+text_description = Italian
+sound = /button_sounds/it/lang_it.mp3
+home_menu = base_fruitjam_bath_it.menu
+position = 5
+
+[back_button]
+label = Back
+text_description = Back
+position = 6
+back =

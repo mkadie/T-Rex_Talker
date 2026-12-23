@@ -125,7 +125,8 @@ echo "=============================================="
 echo ""
 
 if [ "$CODE_ONLY" = false ]; then
-    if ! python3 "$SCRIPT_DIR/check_menus.py"; then
+    if ! python3 "$SCRIPT_DIR/check_menus.py" \
+            || ! python3 "$SCRIPT_DIR/check_menus.py" base_fruitjam_bath.menu; then
         echo ""
         echo "ABORT: a menu references assets that do not exist."
         echo "On the device this fails silently -- the cell just does nothing."

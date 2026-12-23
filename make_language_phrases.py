@@ -14,6 +14,8 @@ Translation choices
     the gender-neutral "Efshar ...?" ("May I have ...?").
   * Arabic is Modern Standard Arabic; "uridu" (I want) is the same for
     both genders.
+  * Bathroom ("I need the bathroom", the Bathroom home layout used by
+    unit 2): Hebrew again avoids the gendered verb ("Bathroom, please").
   * Japanese (ja) was made before this script (Oct 2026) and is kept as
     recorded; its table is here for reference and to regenerate it.
 
@@ -23,6 +25,7 @@ Needs network (gTTS calls Google) and PyAV (pip install av gtts).
 Usage:
     python3 make_language_phrases.py he ar it     # regenerate these
     python3 make_language_phrases.py --dry-run he # print, call nothing
+    python3 make_language_phrases.py --only bathroom he ar it ja
 """
 
 import io
@@ -48,6 +51,7 @@ LANGS = {
             "milk": "Voglio del latte.",
             "banana": "Voglio una banana.",
             "cracker": "Voglio un cracker.",
+            "bathroom": "Devo andare in bagno.",
         },
     },
     "he": {
@@ -64,6 +68,7 @@ LANGS = {
             "milk": "אפשר חלב?",
             "banana": "אפשר בננה?",
             "cracker": "אפשר קרקר?",
+            "bathroom": "שירותים, בבקשה.",
         },
     },
     "ar": {
@@ -80,6 +85,7 @@ LANGS = {
             "milk": "أريد حليباً.",
             "banana": "أريد موزة.",
             "cracker": "أريد بسكويتاً.",
+            "bathroom": "أحتاج إلى الحمام.",
         },
     },
     "ja": {
@@ -96,6 +102,7 @@ LANGS = {
             "milk": "牛乳",
             "banana": "バナナ",
             "cracker": "クラッカー",
+            "bathroom": "トイレにいきたい",
         },
     },
 }
@@ -114,9 +121,9 @@ def synth(text, lang, dest):
     src = av.open(raw, format="mp3")
     out = av.open(tmp, "w", format="mp3")
     stream = out.add_stream("libmp3lame", rate=SAMPLE_RATE)
-    stream.layout = "mono"
-    stream.bit_rate = BITRATE
-    resampler = av.AudioResampler(format=stream.format.name, layout="mono",
+    stream.codec_context.layout = "mono"
+    stream.codec_context.bit_rate = BITRATE
+    resampler = av.AudioResampler(format=stream.codec_context.format.name, layout="mono",
                                   rate=SAMPLE_RATE)
     for frame in src.decode(audio=0):
         frame.pts = None
@@ -135,6 +142,11 @@ def synth(text, lang, dest):
 
 def main(argv):
     dry = "--dry-run" in argv
+    only = None
+    if "--only" in argv:
+        i = argv.index("--only")
+        only = set(argv[i + 1].split(","))
+        argv = argv[:i] + argv[i + 2:]
     codes = [a for a in argv if not a.startswith("-")] or ["he", "ar", "it"]
     here = os.path.dirname(os.path.abspath(__file__))
     for code in codes:
@@ -142,6 +154,8 @@ def main(argv):
         folder = os.path.join(here, "button_sounds", code)
         os.makedirs(folder, exist_ok=True)
         for stem, text in spec["phrases"].items():
+            if only and stem not in only:
+                continue
             dest = os.path.join(folder, stem + ".mp3")
             print("%s  %-22s %s" % (code, stem, text))
             if not dry:
