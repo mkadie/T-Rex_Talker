@@ -31,4 +31,4 @@ The following open-source symbol libraries are recommended for creating communic
 - All contributors to the GitHub repository
 
 ## License
-This project is licensed under the MIT License.
+Hardware: CC BY-SA 3.0. Firmware and software: MIT. See [NOTICE.md](NOTICE.md).
