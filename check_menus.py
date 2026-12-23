@@ -24,7 +24,7 @@ import re
 import sys
 
 DEFAULT_START = "base_fruitjam.menu"
-ASSET_KEYS = ("image", "sound", "background")
+ASSET_KEYS = ("image", "sound", "background", "hint_font")
 
 
 def refs(menu_path, key):

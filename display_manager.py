@@ -360,6 +360,45 @@ class DisplayManager:
             # Delegate to set_text which handles lazy overlay creation
             self.set_text(current_text)
 
+    def set_hint_font(self, path, align="left"):
+        """Use a BDF font for the hint line (None: built-in terminalio).
+
+        Non-English menus name one in their header (`hint_font`); its
+        glyphs are whole pre-rendered phrases (make_language_text.py), so
+        the built-in ASCII font never has to draw Hebrew/Arabic/Japanese.
+        """
+        self._hint_align = align
+        if self._text_area is not None and not self._text_mode:
+            if align == "right":
+                self._text_area.anchor_point = (1.0, 1.0)
+                self._text_area.anchored_position = (self._width - 2,
+                                                     self._height)
+            else:
+                self._text_area.anchor_point = (0.0, 1.0)
+                self._text_area.anchored_position = (2, self._height)
+        if path == getattr(self, "_hint_font_path", None):
+            return
+        font = None
+        if path:
+            cache = getattr(self, "_hint_fonts", None)
+            if cache is None:
+                cache = self._hint_fonts = {}
+            font = cache.get(path)
+            if font is None:
+                try:
+                    from adafruit_bitmap_font import bitmap_font
+                    font = cache[path] = bitmap_font.load_font(path)
+                except Exception as e:
+                    print("Hint font load failed:", path, e)
+                    path = None
+        self._hint_font_path = path
+        self._hint_font = font
+        if (self._text_area is not None and not self._text_lines
+                and not self._text_mode):
+            import terminalio
+            self._text_area.text = ""
+            self._text_area.font = font or terminalio.FONT
+
     def set_text(self, text):
         """Update text on any display.
 
@@ -377,13 +416,19 @@ class DisplayManager:
             import terminalio
             from adafruit_display_text import label
             self._text_area = label.Label(
-                terminalio.FONT,
+                getattr(self, "_hint_font", None) or terminalio.FONT,
                 text="",
                 color=0xFFFFFF,
                 background_color=0x000000,
-                x=2,
-                y=self._height - 8,
+                # Pinned by its bottom-left corner so a taller hint font
+                # (language menus) still sits on the bottom edge.
+                anchor_point=(0.0, 1.0),
+                anchored_position=(2, self._height),
             )
+            if getattr(self, "_hint_align", "left") == "right":
+                self._text_area.anchor_point = (1.0, 1.0)
+                self._text_area.anchored_position = (self._width - 2,
+                                                     self._height)
             self._splash.append(self._text_area)
         if self._text_area is not None:
             self._text_area.text = text

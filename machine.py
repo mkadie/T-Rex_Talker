@@ -372,6 +372,19 @@ class Machine:
             self._grid = get_sorted_items(self._menu_stack.items, sort_by)
         else:
             self._grid = self._menu_stack.items
+        hint_font = header.get("hint_font")
+        if hasattr(self.display, "set_hint_font"):
+            self.display.set_hint_font(
+                self._resolve_path(hint_font) if hint_font else None,
+                header.get("hint_align", "left"))
+
+    def _item_text(self, item):
+        """Hint-line text for an item. In a menu with a `hint_font`, an
+        item's `hint_glyph = n` is the private-use glyph U+E000+n of that
+        font: the whole phrase, pre-rendered in its own script."""
+        if "hint_glyph" in item and self._menu_stack.header.get("hint_font"):
+            return chr(0xE000 + int(item["hint_glyph"]))
+        return item.get("text_description", item.get("label", ""))
 
     def run(self):
         """Main application loop. Polls inputs and executes actions."""
@@ -692,7 +705,7 @@ class Machine:
         idx = index % len(self._grid)
         item = self._grid[idx]
         if item:
-            return item.get("text_description", item.get("label", ""))
+            return self._item_text(item)
         return ""
 
     def _update_text_for_index(self, index):
@@ -749,8 +762,7 @@ class Machine:
 
         print("Press:", item.get("label", item.get("id", "?")))
         # Show the pressed item's text on screen
-        text = item.get("text_description", item.get("label", ""))
-        self.display.set_text(text)
+        self.display.set_text(self._item_text(item))
         # Hide highlight during image/sound playback
         self.display.set_highlight(-1)
         self.set_status("playing")
