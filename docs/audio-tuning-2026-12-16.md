@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Audio tuning — CLONE_18 bench unit (2026-12-16)
 
 Method: the talker played swept sines, tones and speech from the REPL

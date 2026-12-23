@@ -1,5 +1,24 @@
 # T-Rex Talk — Version History
 
+## December 2026 — power, sound, screen and languages (Fruit Jam clones)
+
+Bench work on the two Fruit Jam clone units (CLONE_18, CLONE_18_A4), each
+change measured with a USB-C meter read by webcam and two microphones.
+
+- **Power**: the display is parked (released, its lines driven low) before
+  the panel rail is cut; idle draw fell from 40 mA to under 10 mA. Real deep
+  sleep is written but held back on CLONE_18 until R22 (rail pull-up) is
+  reworked. docs/power-measurements-2026-12-16.md.
+- **Sound**: the TLV320 PLL was left on the 15 MHz MCLK, so the DAC ran at
+  ~28.6 kHz for every file and 44.1 kHz phrases aliased. codec_clock.py runs
+  it from BCLK per file rate; codec_eq.py adds a speaker EQ; levels retuned
+  (speech SNDR 10 -> 15-17 dB). docs/audio-tuning-2026-12-16.md.
+- **Screen and languages**: Swap Language opens a picker (English, Japanese,
+  Hebrew, Arabic, Italian). Each language has its own menus, phrases and
+  on-screen text; non-Latin text is pre-rendered (board pictures, and a hint
+  font with one glyph per phrase). A Bathroom home layout keeps the WC button
+  (unit 2).
+
 ## Version 3.0 — "T-Rex Talk" (March 2026)
 
 **Status: Working Release**

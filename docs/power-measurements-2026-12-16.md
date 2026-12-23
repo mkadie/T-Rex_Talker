@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Power measurements — CLONE_18 bench unit (2026-12-16)
 
 Unit: Fruit Jam clone, UID 62AB3604F4D0B8E6, `variant = FRUITJAM_CLONE_18`,

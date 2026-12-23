@@ -47,9 +47,14 @@ The firmware and software are under [MIT](LICENSE). [NOTICE.md](NOTICE.md) lists
 - **Menu system** — organize vocabulary into topic boards
 - **Emergency button** — instant help message on hold (~1.2 seconds)
 - **Configurable** — volume, speed, sleep, encoder direction via config.txt
-- **Multi-language** — bilingual support (tested with Thai/English)
+- **Multi-language** — a language picker on the Fruit Jam boards: English, Japanese,
+  Hebrew, Arabic and Italian, with spoken phrases and on-screen text in each
+  (bilingual Thai/English on the CYD build)
+- **Clear sound** — codec clocked at each file's real sample rate, speaker EQ and
+  tuned levels (docs/audio-tuning-2026-12-16.md)
 - **Playback speed** — slow down speech for pre-verbal learners
-- **Sleep/wake** — battery-friendly power management
+- **Sleep/wake** — battery-friendly power management; idle draw on the Fruit Jam
+  clone under 10 mA (docs/power-measurements-2026-12-16.md)
 - **SD card installer** — auto-detects board and configures device
 
 ## Documentation
