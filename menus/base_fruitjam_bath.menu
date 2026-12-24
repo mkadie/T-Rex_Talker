@@ -1,0 +1,72 @@
+# ===================================================
+#  Base Menu, Bathroom layout — FruitJam (3x2 grid, 160x128)
+#
+#  For units whose home screen keeps Bathroom (unit 2, CLONE_18_A4):
+#  set `start_menu = base_fruitjam_bath.menu` in that unit's config.txt.
+#  Same as base_fruitjam.menu but cell 4 is Bathroom instead of
+#  "How much for that?". Swap Language opens languages_fruitjam_bath.menu,
+#  whose choices lead to this layout's language twins
+#  (base_fruitjam_bath_<code>.menu, from make_language_text.py).
+#
+#  +----------+----------+----------+
+#  |   Yes    |    No    | Please & |
+#  |          |          |Thank You |
+#  +----------+----------+----------+
+#  | Bathroom |   Swap   |Food/Drink|
+#  |   (WC)   | Language |          |
+#  +----------+----------+----------+
+# ===================================================
+
+[menu]
+name = Base Menu (Bathroom)
+text_description = Basic needs
+type = grid
+columns = 3
+rows = 2
+background = images/base/base_board_bath.bmp
+
+# ----- Top Row -----
+
+[yes]
+label = Yes
+text_description = Yes
+image = images/base/yes.bmp
+sound = /button_sounds/yes.mp3
+position = 1
+
+[no]
+label = No
+text_description = No
+image = images/base/no.bmp
+sound = /button_sounds/no.mp3
+position = 2
+
+[thankyou]
+label = Please and Thank You
+text_description = Please and thank you
+image = images/base/thankyou.bmp
+sound = /button_sounds/please_and_thank_you.mp3
+position = 3
+
+# ----- Bottom Row -----
+
+[bathroom]
+label = Bathroom
+text_description = I need the bathroom
+image = images/base/bathroom.bmp
+sound = /button_sounds/bathroom.mp3
+position = 4
+
+[swaplang]
+label = Swap Language
+text_description = Choose a language
+image = images/base/swaplang.bmp
+submenu = languages_fruitjam_bath.menu
+position = 5
+
+[fooddrink]
+label = Food/Drink
+text_description = Food and drink
+image = images/base/fooddrink.bmp
+submenu = food_fruitjam.menu
+position = 6

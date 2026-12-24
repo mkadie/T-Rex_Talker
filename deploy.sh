@@ -31,6 +31,8 @@ PY_FILES=(
     action.py
     storage_manager.py
     config_reader.py
+    codec_clock.py
+    codec_eq.py
 )
 
 CODE_ONLY=false
@@ -89,10 +91,9 @@ deploy_to() {
 
         # Button sounds
         mkdir -p "$mount/button_sounds"
-        for f in "$SCRIPT_DIR"/button_sounds/*.mp3; do
-            [ -f "$f" ] && cp "$f" "$mount/button_sounds/"
-        done
-        echo "  Button sounds deployed"
+        # Recursive: each language's phrases live in button_sounds/<code>/.
+        cp -r "$SCRIPT_DIR/button_sounds/." "$mount/button_sounds/"
+        echo "  Button sounds deployed (incl. language folders)"
 
         # Copying never removes, so a renamed asset leaves its old name on
         # the device forever -- that is how retired board art kept shipping.
@@ -124,7 +125,8 @@ echo "=============================================="
 echo ""
 
 if [ "$CODE_ONLY" = false ]; then
-    if ! python3 "$SCRIPT_DIR/check_menus.py"; then
+    if ! python3 "$SCRIPT_DIR/check_menus.py" \
+            || ! python3 "$SCRIPT_DIR/check_menus.py" base_fruitjam_bath.menu; then
         echo ""
         echo "ABORT: a menu references assets that do not exist."
         echo "On the device this fails silently -- the cell just does nothing."

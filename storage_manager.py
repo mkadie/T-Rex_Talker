@@ -116,15 +116,21 @@ class StorageManager:
         return count
 
     def resolve_path(self, path):
-        """Resolve a path: check SD card first, fall back to flash.
+        """Resolve an asset path for the current platform.
 
-        Args:
-            path: Absolute path (e.g., "/menus/food.menu").
-
-        Returns:
-            "/sd/menus/food.menu" if it exists on SD, else the original path.
+        On Blinka/Linux, config["fs_base"] is the repo root: the app's absolute
+        "/menus/..." paths are really relative to it, so map them under fs_base.
+        On CircuitPython, fs_base is unset and SD-first resolution applies
+        ("/menus/food.menu" -> "/sd/menus/food.menu" if present on the SD card).
         """
-        if not self._sd_mounted or not path:
+        if not path:
+            return path
+        base = self._config.get("fs_base")
+        if base:
+            if path.startswith(base):
+                return path            # already resolved (idempotent)
+            return base + path if path.startswith("/") else path
+        if not self._sd_mounted:
             return path
         sd_path = "/sd" + path
         if sd_path in self._sd_files:

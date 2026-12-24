@@ -170,6 +170,13 @@ class SleepManager:
         """Power down peripherals and enter sleep mode."""
         if self._mode == "software_idle":
             return self._enter_software_idle()
+        if self._mode == "deep" and self._full_power is not None:
+            # Fruit Jam: rail, codec and LCD lines need an ordered teardown
+            # first. Returns only if deep sleep was refused or could not be
+            # armed; software idle then runs with the device intact.
+            if self._rail_stays_off_in_deep_sleep():
+                self._enter_fruitjam_deep_sleep()
+            return self._enter_software_idle()
 
         self._power_down()
 
@@ -209,6 +216,170 @@ class SleepManager:
             self._power_up()
             self._last_activity = time.monotonic()
             return True
+
+    def _enter_fruitjam_deep_sleep(self):
+        """Real deep sleep on the Fruit Jam (CircuitPython 11+, POWMAN).
+
+        Wake is a full restart: code.py runs again, so nothing here needs
+        undoing on the success path. Returns only when deep sleep could not
+        be armed, before anything was torn down, so the caller can fall back
+        to software idle with the device still intact.
+
+        Teardown order (each step keeps the next from back-feeding or
+        glitching what is already off):
+          a. release the display, b. deinit Peripherals (codec, I2S),
+          c. LCD lines low or floating, d. rail off, e. PERIPH_RESET policy,
+          f. inputs freed so the PinAlarms can claim them.
+        """
+        import digitalio
+        import displayio
+        import microcontroller
+
+        # f (checked first): the wake pins must be free to build PinAlarms.
+        # Building them before the teardown means a failure leaves the
+        # device fully working.
+        self._release_inputs_for_alarm()
+        alarms = []
+        for name in self._wake_pin_names[:4]:      # RP2350: at most 4
+            pin = _pin(name)
+            # GPIO32-47 cannot wake an RP2350B from deep sleep (upstream
+            # 1<<pin mask bug), so refuse them rather than never waking.
+            if self._gpio_number(pin) >= 32:
+                print("Sleep: {} is GPIO32+ — cannot wake deep sleep".format(name))
+                continue
+            try:
+                alarms.append(alarm.pin.PinAlarm(pin=pin, value=False,
+                                                 pull=True))
+            except Exception as e:
+                print("Sleep: pin alarm {} failed: {}".format(name, e))
+        if not alarms:
+            print("Sleep: no usable deep-sleep wake pin — software idle instead")
+            if self._input and hasattr(self._input, "_reinit_encoder_button"):
+                self._input._reinit_encoder_button()
+            return False
+        test_s = self._config.get("sleep_test_wake_seconds")
+        if test_s:
+            # Bench only: a timed wake as well, so a sleep cycle can be
+            # measured without anyone pressing the button.
+            alarms.append(alarm.time.TimeAlarm(
+                monotonic_time=time.monotonic() + float(test_s)))
+            print("Sleep: test wake in {}s".format(test_s))
+
+        print("Sleep: deep sleep teardown...")
+        enc = getattr(self._input, "_encoder", None) if self._input else None
+        if enc is not None and hasattr(enc, "deinit"):
+            try:
+                enc.deinit()
+            except Exception:
+                pass
+        if self._pixel:
+            self._pixel[0] = (0, 0, 0)
+
+        # a. Display released; its lines are parked in step c.
+        # b. Codec and I2S. Peripherals.deinit() talks to the codec over
+        # I2C, so it runs before the amp goes into reset; if the codec is
+        # already in reset (idle timeout) it fails, and the I2S and MCLK
+        # outputs are freed one by one instead. Then the amp is held in
+        # reset via AudioPlayer, which owns PERIPH_RESET.
+        per = self._peripherals
+        if per is not None:
+            try:
+                per.deinit()
+            except Exception as e:
+                print("Sleep: Peripherals.deinit ({}); freeing I2S/MCLK".format(e))
+                for attr in ("_audio", "_mclk_out"):
+                    obj = getattr(per, attr, None)
+                    if obj is not None and hasattr(obj, "deinit"):
+                        try:
+                            obj.deinit()
+                        except Exception:
+                            pass
+        if self._audio_player is not None:
+            try:
+                self._audio_player.prepare_for_sleep()
+            except Exception as e:
+                print("Sleep: amp idle:", e)
+
+        # c. LCD lines low (or floating), so nothing back-feeds the panel
+        # once its rail is gone (QOD discharges it through 1k).
+        held = []
+        if self._display and hasattr(self._display, "park_for_power_off"):
+            self._display.park_for_power_off(
+                self._config.get("deep_sleep_lcd_pins", "low"))
+        else:
+            displayio.release_displays()
+
+        # d. Rail off. Driven to its off level and kept claimed; on boards
+        # whose enable has the matching pull (R22 = off) releasing it would
+        # do the same, but the CLONE_18 bench unit's pull-up turns it ON.
+        fp = self._full_power
+        if self._full_power_off_release:
+            fp.switch_to_input()
+        else:
+            fp.switch_to_output(value=self._full_power_active_low)
+        print("Sleep: FULL_POWER OFF")
+
+        # e. PERIPH_RESET: "low" holds the codec in reset (costs ~0.33 mA
+        # through its 10k pull-up), "release" lets it start into its
+        # powered-down default. Whichever measures lower is the default.
+        reset_mode = self._config.get("deep_sleep_periph_reset", "low")
+        ap = self._audio_player
+        rst = getattr(ap, "_periph_reset", None) if ap is not None else None
+        if rst is not None:
+            if reset_mode == "release":
+                rst.deinit()
+                ap._periph_reset = None
+            else:
+                rst.value = False
+        print("Sleep: PERIPH_RESET", reset_mode)
+
+        self._deep_sleep_held = held   # keep references until the end
+        print("Sleep: entering deep sleep (restart on wake)")
+        time.sleep(0.05)               # let the last print reach serial
+        alarm.exit_and_deep_sleep_until_alarms(*alarms)
+        # Only reached from the REPL, where deep sleep is ignored. The
+        # device is torn down, so restart it rather than limp on.
+        microcontroller.reset()
+
+    def _rail_stays_off_in_deep_sleep(self):
+        """Deep sleep resets every pin, so the rail enable ends up at
+        whatever its external pull says. If that level turns the rail ON
+        (CLONE_18: active-high enable with a pull-UP on D10), deep sleep
+        would leave the panel and backlight burning (~90 mA measured), far
+        worse than software idle. Refuse it then."""
+        pull = self._config.get("full_power_pull")     # "up" / "down" / None
+        if pull is None:
+            return True
+        rail_on_when_high = not self._full_power_active_low
+        rail_on_at_rest = (pull == "up") == rail_on_when_high
+        if rail_on_at_rest:
+            print("Sleep: rail enable pulled {} = ON once pins reset — "
+                  "no deep sleep, software idle instead".format(pull))
+            return False
+        return True
+
+    @staticmethod
+    def _gpio_number(pin):
+        """GPIO number of a board pin, or -1 if unknown."""
+        import microcontroller
+        for name in dir(microcontroller.pin):
+            if name.startswith("GPIO") and getattr(microcontroller.pin, name) is pin:
+                try:
+                    return int(name[4:])
+                except ValueError:
+                    pass
+        return -1
+
+    def _release_inputs_for_alarm(self):
+        """Free the button pins InputManager holds, for PinAlarm."""
+        inp = self._input
+        if not inp:
+            return
+        btn = getattr(inp, "_encoder_button", None)
+        if btn is not None:
+            btn.deinit()
+            inp._encoder_button = None
+        inp.deinit_for_sleep()
 
     def _enter_software_idle(self):
         """Software idle mode: power down peripherals, poll for wake.
@@ -260,8 +431,13 @@ class SleepManager:
             print("Sleep: display off")
 
         # Then drop the rail, where the board allows it. This is the only
-        # way to darken a backlight that has no pin of its own.
+        # way to darken a backlight that has no pin of its own. The panel
+        # lines are parked first so nothing back-feeds the dead panel
+        # (30-40 mA measured otherwise); the wake path rebuilds it.
         if cut_rail:
+            if self._display and hasattr(self._display, "park_for_power_off"):
+                self._display.park_for_power_off(
+                    self._config.get("deep_sleep_lcd_pins", "low"))
             if self._full_power_off_release:
                 self._full_power.switch_to_input()
             else:
@@ -279,6 +455,27 @@ class SleepManager:
         if self._input and getattr(self._input, "_encoder_button", None):
             self._input._encoder_button.deinit()
             self._input._encoder_button = None
+
+        # True sleep (AnimePipBoy, config sleep_true_on_battery): light sleep
+        # with a pin alarm on each wake pin -- here the encoder button
+        # (BUTTON1). The CPU stops until the press, then carries on from
+        # here. Needs CircuitPython 11+ on the RP2350 (alarm module).
+        #
+        # ONLY ON BATTERY: with a USB host attached the board is externally
+        # powered and light sleep would also disturb the USB link, so on USB
+        # the poll loop below runs instead. (sleep_true_on_usb forces it,
+        # for bench tests only.)
+        #
+        # NOTE for other versions: the wake press may not be a direct MCU
+        # button there -- it may be a line driven by the MSPM0 input
+        # companion. Put that pin in sleep_wake_pins (active low), and it
+        # becomes a pin alarm the same way. Rotation cannot wake true sleep
+        # (pin alarms only), so the wake input must be a press.
+        if self._true_sleep_allowed():
+            woke_on = self._light_sleep_until_press()
+            if woke_on is not None:
+                print("Sleep: wake from", woke_on, "(light sleep)")
+                return self._finish_software_idle_wake(cut_rail, [])
 
         wake_btns = []
         for name in self._wake_pin_names:
@@ -320,8 +517,30 @@ class SleepManager:
               ", ".join([n for n, _ in wake_inputs] +
                         (["encoder rotation"] if encoder else [])))
 
+        # Run the wake poll at a low CPU clock (AnimePipBoy, config
+        # sleep_cpu_mhz). This chip has no alarm module, so "sleep" is this
+        # loop; at 24 MHz instead of 150 the core draws far less, and 24 MHz
+        # was checked to keep time.sleep() and USB working. Restored right
+        # after the wake is seen, before the display is rebuilt.
+        import microcontroller
+        full_hz = None
+        sleep_mhz = self._config.get("sleep_cpu_mhz")
+        if sleep_mhz:
+            try:
+                full_hz = microcontroller.cpu.frequency
+                microcontroller.cpu.frequency = int(sleep_mhz) * 1000000
+                print("Sleep: CPU {} -> {} MHz".format(
+                    full_hz // 1000000, int(sleep_mhz)))
+            except Exception as e:
+                print("Sleep: CPU clock unchanged:", type(e).__name__, e)
+                full_hz = None
+
+        test_s = self._config.get("sleep_test_wake_seconds")
+        test_until = time.monotonic() + float(test_s) if test_s else None
         while True:
             woke_on = None
+            if test_until is not None and time.monotonic() >= test_until:
+                woke_on = "test timer"   # bench only
             for name, pin in wake_inputs:
                 if not pin.value:          # active low
                     woke_on = name
@@ -333,8 +552,56 @@ class SleepManager:
                 print("Sleep: encoder wake (pos {} -> {})".format(
                     last_pos, encoder.position))
                 break
-            time.sleep(0.1)
+            # 20 ms poll (was 100): wake is noticed ~40 ms sooner on average,
+            # for a negligible amount of extra CPU while idle (AnimePipBoy).
+            time.sleep(0.02)
 
+        if full_hz:
+            microcontroller.cpu.frequency = full_hz
+            print("Sleep: CPU back to", full_hz // 1000000, "MHz")
+
+        return self._finish_software_idle_wake(cut_rail, wake_btns)
+
+    def _true_sleep_allowed(self):
+        """True sleep only on battery, and only where alarm exists."""
+        if not self._config.get("sleep_true_on_battery", False):
+            return False
+        on_usb = _HAS_SUPERVISOR and supervisor.runtime.usb_connected
+        if on_usb and not self._config.get("sleep_true_on_usb", False):
+            return False
+        try:
+            import alarm  # noqa: F401  (CircuitPython 11+ on RP2350)
+        except ImportError:
+            print("Sleep: no alarm module — using the poll loop")
+            return False
+        return True
+
+    def _light_sleep_until_press(self):
+        """Light-sleep until a wake pin goes low. Returns the pin name, or
+        None if true sleep could not be set up (caller polls instead).
+        Runs before the poll loop claims the wake pins, which PinAlarm
+        needs free."""
+        import alarm
+        alarms = {}
+        for name in self._wake_pin_names[:4]:      # RP2350: at most 4
+            try:
+                a = alarm.pin.PinAlarm(_pin(name), value=False, pull=True)
+                alarms[a] = name
+            except Exception as e:
+                print("Sleep: pin alarm {} failed: {}".format(name, e))
+        if not alarms:
+            return None
+        print("Sleep: light sleep until", ", ".join(alarms.values()),
+              "is pressed")
+        try:
+            woke = alarm.light_sleep_until_alarms(*alarms.keys())
+        except Exception as e:
+            print("Sleep: light sleep failed:", type(e).__name__, e)
+            return None
+        return alarms.get(woke, "alarm")
+
+    def _finish_software_idle_wake(self, cut_rail, wake_btns):
+        """Shared wake tail: power and display back, inputs reclaimed."""
         for _name, btn in wake_btns:
             btn.deinit()   # expander pins belong to InputManager; leave them
 

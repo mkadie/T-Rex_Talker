@@ -83,6 +83,9 @@ class Action:
             Navigation action string or None:
                 "submenu:filename.menu" — navigate to submenu
                 "list:filename.menu" — navigate to list
+                "subprogram:stim_games/x.py" — launch a subprogram
+                "home:filename.menu" — replace the whole menu stack
+                    (language picker: each language has its own home menu)
                 "back" — go back
                 None — no navigation
         """
@@ -108,7 +111,12 @@ class Action:
         if self._pixel and item.get("light"):
             self._pixel[0] = (0, 0, 0)
 
-        # Check for navigation actions
+        # Check for navigation actions. `subprogram = stim_games/x.py`
+        # launches a Python subprogram (Machine handles "subprogram:").
+        if "subprogram" in item:
+            return "subprogram:" + str(item["subprogram"])
+        if "home_menu" in item:
+            return "home:" + item["home_menu"]
         if "submenu" in item:
             return "submenu:" + item["submenu"]
         if "list" in item:

@@ -273,23 +273,40 @@ class Machine:
             sample_rate = cfg.get("codec_sample_rate", 22050)
             dac.configure_clocks(sample_rate=sample_rate,
                                  bit_depth=16, mclk_freq=15_000_000)
-            dac.speaker_output = True
-            dac.dac_volume = cfg.get("dac_volume", -10)
-            dac.speaker_volume = cfg.get("speaker_volume", 0)
-            dac.speaker_gain = cfg.get("speaker_gain", 24)
+            # The speaker amp comes on after playback starts (below).
 
             # I2S output
             audio = audiobusio.I2SOut(board.I2S_BCLK,
                                       board.I2S_WS, board.I2S_DIN)
 
-            # Play
+            # Play. Clock the codec for the file's own rate (PLL from BCLK)
+            # and load the speaker EQ, as AudioPlayer does for every sound;
+            # the MCLK setup above alone runs the DAC at the wrong rate.
             f = open(sound_file, "rb")
             mp3 = audiomp3.MP3Decoder(f)
+            try:
+                import codec_clock
+                codec_clock.CodecClock(dac).set_rate(mp3.sample_rate)
+                bands = cfg.get("speaker_eq")
+                if bands and cfg.get("speaker_eq_enabled", True):
+                    import codec_eq
+                    codec_eq.CodecEQ(dac, bands).apply(mp3.sample_rate)
+            except Exception as e:
+                print("EMERGENCY: codec tuning skipped:", e)
             audio.play(mp3)
+            # Amp on only once the stream (and so the codec PLL, which runs
+            # from BCLK) is going: switching it on first clicks.
+            time.sleep(0.02)
+            dac.speaker_output = True
+            dac.dac_volume = cfg.get("dac_volume", -10)
+            dac.speaker_volume = cfg.get("speaker_volume", 0)
+            dac.speaker_gain = cfg.get("speaker_gain", 24)
             print("EMERGENCY: playing", sound_file)
             while audio.playing:
                 time.sleep(0.01)
             f.close()
+            time.sleep(0.05)              # last buffer out
+            dac.speaker_output = False    # amp off while BCLK still runs
             print("EMERGENCY: done")
 
             # Clean up so Peripherals can claim these pins
@@ -343,6 +360,19 @@ class Machine:
             self._grid = get_sorted_items(self._menu_stack.items, sort_by)
         else:
             self._grid = self._menu_stack.items
+        hint_font = header.get("hint_font")
+        if hasattr(self.display, "set_hint_font"):
+            self.display.set_hint_font(
+                self._resolve_path(hint_font) if hint_font else None,
+                header.get("hint_align", "left"))
+
+    def _item_text(self, item):
+        """Hint-line text for an item. In a menu with a `hint_font`, an
+        item's `hint_glyph = n` is the private-use glyph U+E000+n of that
+        font: the whole phrase, pre-rendered in its own script."""
+        if "hint_glyph" in item and self._menu_stack.header.get("hint_font"):
+            return chr(0xE000 + int(item["hint_glyph"]))
+        return item.get("text_description", item.get("label", ""))
 
     def run(self):
         """Main application loop. Polls inputs and executes actions."""
@@ -420,8 +450,10 @@ class Machine:
             if enc is not None:
                 self._lang_last_pos = enc.position
 
-        wake_grace = self._config.get("wake_ignore_seconds", 1.0)
-        wake_until = 0
+        # After a wake, presses are ignored until every button is released
+        # (see _wake_gate_open), instead of for a fixed wake_ignore_seconds.
+        self._wake_gated = False
+        self._wake_released_since = None
 
         while True:
             # Blinka/PyGame: pump events + push the framebuffer to HDMI each
@@ -439,7 +471,7 @@ class Machine:
             button = self.input.poll()
             if button is not None:
                 self.sleep.activity()
-                if time.monotonic() >= wake_until:
+                if self._wake_gate_open():
                     if self._lang_active and enc_btn_down:
                         # Picker overlay is up and the press came from the
                         # encoder button → commit the highlighted language.
@@ -460,8 +492,9 @@ class Machine:
             else:
                 woke = self.sleep.check()
                 if woke:
-                    wake_until = time.monotonic() + wake_grace
-                    print("Wake grace: ignoring input for {}s".format(wake_grace))
+                    self._after_wake()
+                else:
+                    self._wake_gate_open()   # let the gate notice a release
             # Keyboard/encoder navigation: keep the highlight + hint text in
             # sync with the current selection as it moves between presses.
             if (self._has_encoder_nav
@@ -480,6 +513,58 @@ class Machine:
             # it hisses and draws current the whole time it is running.
             self.audio.poll_amp_idle()
             time.sleep(0.01)
+
+    # How long every button must read released before presses count again
+    # after a wake. Long enough to ride out contact bounce on the wake
+    # press, far shorter than the old fixed 1 s grace.
+    _WAKE_RELEASE_S = 0.05
+
+    def _after_wake(self):
+        """Post-wake work, run once by the main loop after sleep returns."""
+        # The wake press must not also act as a menu press. Rather than a
+        # fixed grace period, gate presses until every button is released.
+        self._wake_gated = True
+        self._wake_released_since = None
+        print("Wake: ignoring presses until all buttons are released")
+        # Sleep can cut the rail the codec sits on, so its registers may be
+        # gone. If sleep left the amp held in reset, play() -> amp_wake()
+        # reprograms the codec (reinit_after_wake) before the first sound,
+        # so doing it here only blocks input for ~0.64 s. Boards with no
+        # reset pin still reprogram right away.
+        if not getattr(self.audio, "_periph_idle", False):
+            self.audio.reinit_after_wake()
+
+    def _any_button_held(self):
+        """True while any physical button reads pressed."""
+        inp = self.input
+        if getattr(inp, "encoder_button_held", False):
+            return True
+        low = getattr(inp, "_direct_active_low", True)
+        for pin in getattr(inp, "_direct_buttons", None) or []:
+            if (not pin.value) if low else pin.value:
+                return True
+        for pin in getattr(inp, "_expander_pins", None) or []:
+            if not pin.value:               # expander buttons are active low
+                return True
+        return False
+
+    def _wake_gate_open(self):
+        """False until every button has read released for _WAKE_RELEASE_S
+        after a wake; True the rest of the time."""
+        if not self._wake_gated:
+            return True
+        if self._any_button_held():
+            self._wake_released_since = None
+            return False
+        now = time.monotonic()
+        if self._wake_released_since is None:
+            self._wake_released_since = now
+            return False
+        if now - self._wake_released_since >= self._WAKE_RELEASE_S:
+            self._wake_gated = False
+            print("Wake: buttons released, presses enabled")
+            return True
+        return False
 
     def _check_lang_encoder(self):
         """Encoder rotation enters/cycles the language picker overlay.
@@ -608,7 +693,7 @@ class Machine:
         idx = index % len(self._grid)
         item = self._grid[idx]
         if item:
-            return item.get("text_description", item.get("label", ""))
+            return self._item_text(item)
         return ""
 
     def _update_text_for_index(self, index):
@@ -665,8 +750,7 @@ class Machine:
 
         print("Press:", item.get("label", item.get("id", "?")))
         # Show the pressed item's text on screen
-        text = item.get("text_description", item.get("label", ""))
-        self.display.set_text(text)
+        self.display.set_text(self._item_text(item))
         # Hide highlight during image/sound playback
         self.display.set_highlight(-1)
         self.set_status("playing")
@@ -683,7 +767,8 @@ class Machine:
             return
 
         # Keep zoom image visible for at least 3 seconds (only if zoom shown)
-        has_nav = "submenu" in item or "list" in item or "back" in item
+        has_nav = ("submenu" in item or "list" in item or "back" in item
+                   or "home_menu" in item)
         if not has_nav and item.get("image") and self.action._zoom_enabled:
             elapsed = time.monotonic() - press_start
             if elapsed < 3:
@@ -727,6 +812,12 @@ class Machine:
                 print("Navigated to:", self._menu_stack.name)
             except Exception as e:
                 print("Navigation error:", e)
+        elif nav.startswith("home:"):
+            # `home_menu = X.menu`: X becomes the root of a fresh stack, so
+            # Back never returns to the old home. The language picker uses
+            # it: every language has its own home menu and food submenu.
+            menu_file = nav.split(":", 1)[1]
+            self._switch_home_menu(menu_file)
         elif nav.startswith("subprogram:"):
             # Launch a Python subprogram (stim game, helper, etc.)
             # Menu stack is NOT touched — on return we redraw the
@@ -742,6 +833,30 @@ class Machine:
                     self._update_text_for_index(self.input.selected_index)
             except Exception as e:
                 print("Menu redraw error:", e)
+
+    def _switch_home_menu(self, menu_file):
+        from menu_parser import MenuStack
+        old = self._menu_stack
+        # Retry: a first read of a .menu file can race on flash.
+        for attempt in range(3):
+            try:
+                self._menu_stack = MenuStack(
+                    self._menus_dir, menu_file, storage=self.storage)
+                self._build_grid()
+                break
+            except Exception as e:
+                print("Home menu: load attempt", attempt + 1, "failed:", e)
+                time.sleep(0.1)
+        else:
+            print("Home menu: gave up on", menu_file)
+            self._menu_stack = old
+            self._build_grid()
+        self.display.restore_background()
+        self._update_display()
+        self._reset_selection()
+        if self._has_encoder_nav:
+            self.display.set_highlight(self.input.selected_index)
+        print("Home menu:", self._menu_stack.name)
 
     def _resolve_path(self, path):
         """Resolve a menu-relative path to an absolute device path.

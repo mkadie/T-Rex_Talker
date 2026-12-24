@@ -490,6 +490,39 @@ emergency_push_sound = sounds/help_me.mp3
 
 ---
 
+## Languages
+
+On the Fruit Jam talkers the speech-bubble button ("Swap Language") opens a
+language picker: **English, 日本語 (Japanese), עברית (Hebrew), العربية
+(Arabic), Italiano**, and Back. Choosing one says the language's name in that
+language. From then on the home screen and the Food & Drink screen speak that
+language, and the words on screen (the food labels, the Food/Drink and WC
+tiles, and the hint line at the bottom) are in it too. Back from the picker
+returns without changing anything. The talker always starts in English.
+
+### Two home screens
+
+| Home screen | Button 4 | Set in config.txt |
+|---|---|---|
+| Standard | How much for that? | `start_menu = base_fruitjam.menu` |
+| Bathroom | Bathroom (WC) | `start_menu = base_fruitjam_bath.menu` |
+
+Both have Yes, No, Please and thank you, Swap Language and Food/Drink, in
+every language.
+
+### Changing the words of a language
+
+The other languages are made from the English menus by two scripts on a
+computer, so edit those, not the `_he`, `_ar`, `_it`, `_ja` menu files:
+
+- `make_language_phrases.py`: what each language **says** (needs internet).
+- `make_language_text.py`: what each language **shows** (board pictures and
+  hint line), and it rebuilds that language's menu files.
+
+Then copy the device files over with `deploy.sh`. Please have a speaker of
+the language check new wording; the Arabic in particular has not yet been
+checked by a native speaker.
+
 ## Supported Devices
 
 The same menu files and configuration work across several different

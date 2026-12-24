@@ -381,9 +381,22 @@ VARIANTS = {
         "codec_sample_rate": 22050,
         "volume": 80,
         "playback_speed": 100,
-        "dac_volume": -10,       # dB
+        # Levels + EQ from the 2026-12-16 bench autotune (two mics, swept
+        # sine + speech; docs/audio-tuning-2026-12-16.md). At gain 24 the
+        # speaker overloaded (1 kHz THD >100% at -16 dBFS); this setting is
+        # 4 dB quieter than the old -10/24 but ~5 dB cleaner on speech.
+        # Louder alternative, same EQ: dac_volume = 0, speaker_gain = 18
+        # (1.8 dB under the old level, slightly cleaner than it).
+        "dac_volume": -4,        # dB
         "speaker_volume": 0,     # dB
-        "speaker_gain": 24,      # dB
+        "speaker_gain": 18,      # dB
+        # Speaker EQ in the codec biquads (codec_eq.py), recomputed per
+        # file rate. HP at 800 Hz: the driver gives little below ~850 Hz
+        # and distorts trying; -8 dB on the 1.6-2.0 kHz cabinet/driver
+        # resonance (+16..19 dB measured); gentle top-end shelf.
+        "speaker_eq": [("hp", 800, 0, 0.707),
+                       ("peak", 1780, -8.0, 1.95),
+                       ("hs", 5500, -3.0, 0.7)],
         # Auto-route on plug/unplug: the TLV320 reports jack state and
         # AudioPlayer.poll_headset_detect() switches between the onboard
         # speakers and the 3.5 mm jack. audio_output_default is only the
@@ -457,7 +470,16 @@ VARIANTS = {
 
         "sleep_enabled": False,
         "sleep_timeout": 120,
+        # Measured 2026-12-16 (USB meter, 5 V): rail on 130 mA, rail off
+        # 40 mA at 150 MHz, <10 mA at 24 MHz. D10 has a pull-UP and the
+        # enable is active HIGH, so when deep sleep resets the pins the
+        # rail comes back on. Deep sleep stays off until R22 becomes a
+        # pull-down (or is removed: the TPS22917 pulls ON down itself);
+        # then set full_power_pull = "down" and sleep_mode = "deep".
+        "full_power_pull": "up",
         "sleep_mode": "software_idle",
+        "deep_sleep_periph_reset": "low",   # low / release: see sleep_manager
+        "deep_sleep_lcd_pins": "low",       # low / float
         # Rotary encoder button (BUTTON1 = GPIO0); rotation also wakes.
         # The planned MSPM0 input companion joins this list — wire its line
         # active-low open-drain, which is what the poll expects.
@@ -689,9 +711,15 @@ VARIANTS = {
         "codec_sample_rate": 22050,
         "volume": 80,
         "playback_speed": 100,
-        "dac_volume": -10,       # dB
+        # Same codec, speaker and levels/EQ as FRUITJAM_CLONE_18 (2026-12-16
+        # autotune, docs/audio-tuning-2026-12-16.md); re-measured on this
+        # unit after deploy.
+        "dac_volume": -4,        # dB
         "speaker_volume": 0,     # dB
-        "speaker_gain": 24,      # dB
+        "speaker_gain": 18,      # dB
+        "speaker_eq": [("hp", 800, 0, 0.707),
+                       ("peak", 1780, -8.0, 1.95),
+                       ("hs", 5500, -3.0, 0.7)],
         # Headset auto-detect is off here, so pin the route to the jack —
         # without this AudioPlayer falls back to "speaker".
         # Same jack auto-routing as FRUITJAM_CLONE_18: poll fast,
